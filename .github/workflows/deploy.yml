@@ -1,0 +1,55 @@
+name: Deploy to AWS
+
+# Does nothing until the variables from infra/README.md are set.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency: { group: deploy, cancel-in-progress: false }
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04-arm # same processor type as the server
+    permissions: { contents: read, id-token: write }
+    env:
+      IMAGE: ${{ vars.API_REPOSITORY }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with: { role-to-assume: "${{ vars.AWS_DEPLOY_ROLE_ARN }}", aws-region: us-east-1 }
+
+      - name: Build and push the API image
+        run: |
+          aws ecr get-login-password | docker login --username AWS --password-stdin "${IMAGE%%/*}"
+          docker build -t "$IMAGE:$GITHUB_SHA" -t "$IMAGE:live" maibanc-backend
+          docker push "$IMAGE:$GITHUB_SHA"
+          docker push "$IMAGE:live"
+      - name: Roll out the API
+        run: |
+          aws ecs update-service --cluster maibanc --service maibanc-api --force-new-deployment --query service.status
+          aws ecs wait services-stable --cluster maibanc --services maibanc-api
+
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: maibanc-frontend/package-lock.json }
+      - name: Build and publish the web app
+        working-directory: maibanc-frontend
+        env:
+          VITE_API_BASE_URL: https://api.maibanc.app
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          npm ci
+          npm run build
+          # Hashed files first and never deleted here, so open tabs keep working; index.html last, uncached.
+          aws s3 sync dist "s3://${{ vars.WEB_BUCKET }}" --exclude index.html --cache-control "public,max-age=86400"
+          aws s3 cp dist/index.html "s3://${{ vars.WEB_BUCKET }}/index.html" --cache-control no-cache
+          aws cloudfront create-invalidation --distribution-id "${{ vars.WEB_DISTRIBUTION_ID }}" --paths "/index.html" "/" --query Invalidation.Status

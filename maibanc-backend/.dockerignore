@@ -1,0 +1,8 @@
+node_modules
+dist
+test
+.env*
+.claude
+.impeccable
+*.html
+*.md
