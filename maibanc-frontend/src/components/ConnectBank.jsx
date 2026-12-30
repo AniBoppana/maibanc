@@ -1,7 +1,7 @@
 import { usePlaidLink } from 'react-plaid-link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import api from '../api';
+import api, { describeError } from '../api';
 import { useStamp } from '../useStamp';
 import ImportPanel from './ImportPanel';
 
@@ -117,7 +117,7 @@ export default function ConnectBank() {
     isOAuthReturn ? sessionStorage.getItem(LINK_TOKEN_KEY) : null
   );
 
-  const { data: fetchedToken } = useQuery({
+  const { data: fetchedToken, error: linkTokenError } = useQuery({
     queryKey: ['linkToken'],
     queryFn: async () => (await api.post('/api/plaid/link-token')).data.linkToken,
     enabled: !isOAuthReturn,
@@ -130,7 +130,7 @@ export default function ConnectBank() {
     }
   }, [fetchedToken]);
 
-  const { data: items, isLoading } = useQuery({
+  const { data: items, isLoading, error: itemsError } = useQuery({
     queryKey: ['plaidItems'],
     queryFn: async () => (await api.get('/api/plaid/items')).data?.items || [],
   });
@@ -211,11 +211,19 @@ export default function ConnectBank() {
         {exchangeToken.isPending ? 'Connecting…' : 'Link an Account'}
       </button>
 
+      {linkTokenError && (
+        <div className="-mt-6 mb-10 max-w-md rounded-xl border border-negative/30 bg-coral-soft p-4 font-body text-[13px] text-negative">
+          {describeError(linkTokenError, 'Bank linking is unavailable right now.')}
+        </div>
+      )}
+
       <h2 className="mb-3 font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
         Connected Institutions
       </h2>
       {isLoading ? (
         <p className="font-body text-[13px] text-charcoal-soft">Loading…</p>
+      ) : itemsError ? (
+        <p className="mb-10 font-body text-[13px] text-negative">Couldn't load your connected accounts.</p>
       ) : items?.length > 0 ? (
         <div className="mb-10 space-y-4">
           {items.map((item) => (

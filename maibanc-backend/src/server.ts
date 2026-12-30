@@ -19,7 +19,8 @@ import { savingsGoalsRouter } from "./routes/savingsGoals";
 import { alertsRouter } from "./routes/alerts";
 import { groupsRouter } from "./routes/groups";
 import { reportsRouter } from "./routes/reports";
-import { importsRouter } from "./routes/imports";
+import { COMMIT_PATH, importsRouter } from "./routes/imports";
+import { errorHandler } from "./middleware/errorHandler";
 import { devTokenRouter } from "./routes/devToken";
 
 // ── Startup env check ─────────────────────────────────────────────────────────
@@ -50,13 +51,12 @@ app.use(
 // Captures the exact raw bytes of each request body alongside the parsed
 // JSON — Plaid's webhook signature covers a hash of those exact bytes, and
 // re-serializing the parsed object isn't guaranteed to reproduce them.
-app.use(
-  express.json({
-    verify: (req, _res, buf) => {
-      req.rawBody = buf;
-    },
-  })
-);
+const parseJson = express.json({
+  verify: (req, _res, buf) => {
+    req.rawBody = buf;
+  },
+});
+app.use((req, res, next) => (req.path === COMMIT_PATH ? next() : parseJson(req, res, next)));
 
 // Populates req.auth via getAuth() — does not block unauthenticated requests.
 // requireAuth middleware (per-route) is what actually enforces login.
@@ -92,6 +92,8 @@ app.use("/api/imports", importsRouter);
 
 // ── 404 handler ───────────────────────────────────────────────────────────────
 app.use((_req, res) => res.status(404).json({ error: "Not found." }));
+
+app.use(errorHandler);
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 const port = Number(process.env.PORT ?? 4000);

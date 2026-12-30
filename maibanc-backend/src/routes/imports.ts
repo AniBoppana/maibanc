@@ -1,5 +1,5 @@
 import { randomUUID } from "crypto";
-import { Router } from "express";
+import { json, Router, type Request, type Response } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { prisma } from "../db/client";
@@ -8,6 +8,8 @@ import { encrypt } from "../services/encryption";
 import {
   applyMapping,
   detectFormat,
+  planImport,
+  suggestFlipSign,
   guessColumnMapping,
   parseCsvBuffer,
   parseOfxBuffer,
@@ -16,6 +18,8 @@ import {
 } from "../services/importService";
 
 export const importsRouter = Router();
+
+const NO_TRANSACTIONS = "No transactions were found in this file. Check that the export covers the right dates.";
 
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
 
@@ -32,31 +36,45 @@ importsRouter.post("/preview", requireAuth, upload.single("file"), async (req, r
     return;
   }
 
+  if (/\.xls$/i.test(req.file.originalname)) {
+    res.status(400).json({
+      error: "Older Excel files (.xls) aren't supported. Open it in Excel, save it as .xlsx or .csv, and upload that.",
+    });
+    return;
+  }
+
   const format = detectFormat(req.file.originalname);
   if (!format) {
     res.status(400).json({
-      error: "Unsupported file type. Accepted: .csv, .xlsx, .xls, .ofx, .qfx, .qif",
+      error: "Unsupported file type. Accepted: .csv, .xlsx, .ofx, .qfx, .qif",
     });
     return;
   }
 
   try {
-    if (format === "csv") {
-      const { headers, rows } = parseCsvBuffer(req.file.buffer);
-      res.json({ format, needsMapping: true, headers, rows, suggestedMapping: guessColumnMapping(headers) });
+    if (format === "csv" || format === "xlsx") {
+      const { headers, rows } =
+        format === "csv" ? parseCsvBuffer(req.file.buffer) : await parseXlsxBuffer(req.file.buffer);
+      if (rows.length === 0) {
+        res.status(400).json({ error: NO_TRANSACTIONS });
+        return;
+      }
+      const suggestedMapping = guessColumnMapping(headers);
+      res.json({
+        format,
+        needsMapping: true,
+        headers,
+        rows,
+        suggestedMapping,
+        suggestedFlipSign: suggestFlipSign(rows, suggestedMapping),
+      });
       return;
     }
-    if (format === "xlsx") {
-      const { headers, rows } = await parseXlsxBuffer(req.file.buffer);
-      res.json({ format, needsMapping: true, headers, rows, suggestedMapping: guessColumnMapping(headers) });
+    const transactions = format === "ofx" ? parseOfxBuffer(req.file.buffer) : parseQifBuffer(req.file.buffer);
+    if (transactions.length === 0) {
+      res.status(400).json({ error: NO_TRANSACTIONS });
       return;
     }
-    if (format === "ofx") {
-      const transactions = parseOfxBuffer(req.file.buffer);
-      res.json({ format, needsMapping: false, transactions });
-      return;
-    }
-    const transactions = parseQifBuffer(req.file.buffer);
     res.json({ format, needsMapping: false, transactions });
   } catch (err) {
     console.error("Import preview failed:", err);
@@ -85,7 +103,16 @@ const commitSchema = z.object({
   rows: z.array(z.record(z.string(), z.string())).optional(),
   mapping: mappingSchema.optional(),
   flipSign: z.boolean().optional(),
-  transactions: z.array(z.object({ date: z.string(), name: z.string(), amount: z.number() })).optional(),
+  transactions: z
+    .array(
+      z.object({
+        date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(d))),
+        name: z.string(),
+        amount: z.number().finite(),
+        externalId: z.string().optional(),
+      })
+    )
+    .optional(),
   applyTaxCategory: z.string().nullable().optional(),
 });
 
@@ -107,7 +134,15 @@ async function ensureManualItem(userId: string) {
   });
 }
 
-importsRouter.post("/commit", requireAuth, async (req, res) => {
+// server.ts leaves this path to its own parser: a year of statement rows is far
+// over the 100 KB default, and only signed-in users should get the larger limit.
+export const COMMIT_PATH = "/api/imports/commit";
+
+importsRouter.post("/commit", requireAuth, json({ limit: "25mb" }), (req, res, next) => {
+  commitImport(req, res).catch(next);
+});
+
+async function commitImport(req: Request, res: Response) {
   const parsed = commitSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -120,7 +155,7 @@ importsRouter.post("/commit", requireAuth, async (req, res) => {
     transactions = applyMapping(rows, mapping, flipSign);
   }
   if (!transactions || transactions.length === 0) {
-    res.status(400).json({ error: "No transactions to import." });
+    res.status(400).json({ error: "No transactions to import. Check that the date and amount columns are matched correctly." });
     return;
   }
   if (!accountId && !newAccount) {
@@ -128,23 +163,20 @@ importsRouter.post("/commit", requireAuth, async (req, res) => {
     return;
   }
 
-  let targetAccountId = accountId;
-
-  if (!targetAccountId && newAccount) {
-    const item = await ensureManualItem(req.userId!);
-    const account = await prisma.account.create({
-      data: {
-        plaidAccountId: `manual-${randomUUID()}`,
-        itemId: item.id,
-        name: newAccount.name,
-        type: newAccount.type,
-        isBusiness: newAccount.isBusiness ?? false,
-      },
-    });
-    targetAccountId = account.id;
-  } else if (targetAccountId) {
+  let manualItemId: string | null = null;
+  if (!accountId && newAccount) {
+    manualItemId = (await ensureManualItem(req.userId!)).id;
+    // Importing the same file into a second "new" account would sidestep duplicate detection.
+    const sameName = await prisma.account.findFirst({ where: { itemId: manualItemId, name: newAccount.name } });
+    if (sameName) {
+      res.status(409).json({
+        error: `You already have an imported account named "${newAccount.name}". Choose it under Existing Account, or use a different name.`,
+      });
+      return;
+    }
+  } else {
     const account = await prisma.account.findFirst({
-      where: { id: targetAccountId, item: { userId: req.userId! } },
+      where: { id: accountId, item: { userId: req.userId! } },
     });
     if (!account) {
       res.status(404).json({ error: "Target account not found." });
@@ -152,17 +184,55 @@ importsRouter.post("/commit", requireAuth, async (req, res) => {
     }
   }
 
-  const created = await prisma.transaction.createMany({
-    data: transactions.map((t) => ({
-      plaidTransactionId: `manual-${randomUUID()}`,
-      accountId: targetAccountId!,
-      amount: t.amount,
-      date: new Date(t.date),
-      name: t.name,
-      taxCategory: applyTaxCategory || null,
-      pending: false,
-    })),
-  });
+  const dates = transactions.map((t) => t.date).sort();
+  const incoming = transactions;
 
-  res.status(201).json({ accountId: targetAccountId, imported: created.count });
-});
+  // One database transaction, so a failure part-way leaves neither an empty account nor half a statement.
+  const result = await prisma.$transaction(
+    async (tx) => {
+      const targetAccountId =
+        accountId ??
+        (
+          await tx.account.create({
+            data: {
+              plaidAccountId: `manual-${randomUUID()}`,
+              itemId: manualItemId!,
+              name: newAccount!.name,
+              type: newAccount!.type,
+              isBusiness: newAccount!.isBusiness ?? false,
+            },
+          })
+        ).id;
+
+      const existing = await tx.transaction.findMany({
+        where: {
+          accountId: targetAccountId,
+          date: { gte: new Date(dates[0]), lt: new Date(Date.parse(dates[dates.length - 1]) + 86_400_000) },
+        },
+        select: { plaidTransactionId: true, date: true, name: true, amount: true },
+      });
+      const { toCreate } = planImport(targetAccountId, incoming, existing);
+
+      let imported = 0;
+      for (let i = 0; i < toCreate.length; i += 1000) {
+        const { count } = await tx.transaction.createMany({
+          data: toCreate.slice(i, i + 1000).map((t) => ({
+            plaidTransactionId: t.plaidTransactionId,
+            accountId: targetAccountId,
+            amount: t.amount,
+            date: new Date(t.date),
+            name: t.name,
+            taxCategory: applyTaxCategory || null,
+            pending: false,
+          })),
+          skipDuplicates: true,
+        });
+        imported += count;
+      }
+      return { accountId: targetAccountId, imported, duplicates: incoming.length - imported };
+    },
+    { timeout: 30_000 }
+  );
+
+  res.status(201).json({ ...result, skipped: (rows && !parsed.data.transactions ? rows.length : incoming.length) - incoming.length });
+}
