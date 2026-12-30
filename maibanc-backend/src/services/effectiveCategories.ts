@@ -1,48 +1,18 @@
 import { prisma } from "../db/client";
+import { loadLedger } from "./ledger";
 
 export type CategoryAmount = { category: string; amount: number; date: Date };
 
 /**
- * Flattens the user's spend transactions into category-attributed amounts.
- * A split transaction contributes one entry per split (its own amount);
- * an unsplit transaction contributes one entry using its manual
- * userCategory override, falling back to Plaid's raw category. This is the
- * single source of truth every category-based report (Forecast, Budgets,
- * Dashboard) should read from — never the raw `category` column directly.
+ * Spending by category: purchases as positive amounts and refunds as negative
+ * ones, with splits and manual categories applied and transfers left out.
  */
 export async function getEffectiveCategoryAmounts(
   userId: string,
   range: { gte?: Date; lte?: Date } = {}
 ): Promise<CategoryAmount[]> {
-  const transactions = await prisma.transaction.findMany({
-    where: {
-      account: { item: { userId } },
-      amount: { gt: 0 },
-      pending: false,
-      ...(range.gte || range.lte
-        ? { date: { ...(range.gte ? { gte: range.gte } : {}), ...(range.lte ? { lte: range.lte } : {}) } }
-        : {}),
-    },
-    select: {
-      amount: true,
-      date: true,
-      category: true,
-      userCategory: true,
-      splits: { select: { category: true, amount: true } },
-    },
-  });
-
-  const result: CategoryAmount[] = [];
-  for (const t of transactions) {
-    if (t.splits.length > 0) {
-      for (const s of t.splits) {
-        result.push({ category: s.category, amount: s.amount, date: t.date });
-      }
-    } else {
-      result.push({ category: t.userCategory ?? t.category ?? "Uncategorized", amount: t.amount, date: t.date });
-    }
-  }
-  return result;
+  const entries = await loadLedger(userId, { from: range.gte, to: range.lte });
+  return entries.filter((e) => e.kind === "spend");
 }
 
 /** Every category name the user has ever used — Plaid's raw taxonomy plus manual overrides and split categories. */

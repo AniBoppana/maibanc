@@ -4,13 +4,17 @@ Personal finance app backend — Clerk auth, Plaid bank connections, Postgres vi
 
 ## Quick start
 
+Use a local PostgreSQL (for example Postgres.app or Homebrew). In development the server refuses to start against a remote database.
+
 ```bash
 npm install
-cp .env.example .env        # fill in all values (see below)
-npx prisma generate
-npx prisma migrate dev --name init
+createdb maibanc_dev
+cp .env.example .env        # DATABASE_URL=postgresql://localhost:5432/maibanc_dev, plus Clerk development and Plaid sandbox keys
+npx prisma migrate dev
 npm run dev                 # → http://localhost:4000
 ```
+
+Tests: `npm test` runs the quick ones; `npm run test:db` also runs the API tests on a temporary database. Deployment: see `infra/README.md`.
 
 ## Environment variables
 
@@ -21,7 +25,7 @@ npm run dev                 # → http://localhost:4000
 | `PLAID_CLIENT_ID` | dashboard.plaid.com → Team Settings → Keys |
 | `PLAID_SECRET` | dashboard.plaid.com → use Sandbox secret to start |
 | `PLAID_ENV` | `sandbox` to start, `production` when ready for real data |
-| `DATABASE_URL` | Neon project → Connect → connection string |
+| `DATABASE_URL` | Your local PostgreSQL |
 | `ENCRYPTION_KEY` | Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 
 ## API endpoints
@@ -32,7 +36,7 @@ npm run dev                 # → http://localhost:4000
 | POST | /api/plaid/link-token | Get token to open Plaid Link |
 | POST | /api/plaid/exchange-public-token | Exchange after Plaid Link completes |
 | GET | /api/plaid/items | List connected bank items |
-| DELETE | /api/plaid/items/:id | Disconnect a bank |
+| DELETE | /api/plaid/items/:id | Disconnect a bank, keeping its history (`?history=delete` removes it) |
 | POST | /api/plaid/webhook | Plaid webhook receiver |
 | GET | /api/accounts | All accounts + net worth |
 | GET | /api/transactions | List transactions (filter: category, from, to, limit, cursor) |

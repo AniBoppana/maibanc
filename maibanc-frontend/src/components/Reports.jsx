@@ -101,6 +101,16 @@ function EmptyState({ children }) {
   return <p className="font-body text-[13px] text-charcoal-soft">{children}</p>;
 }
 
+function TransfersNote({ count }) {
+  if (!count) return null;
+  return (
+    <p className="font-body text-[12px] text-charcoal-soft">
+      {count} transfer{count === 1 ? '' : 's'} between accounts, including credit card payments, {count === 1 ? "isn't" : "aren't"}{' '}
+      counted as income or spending. If one should be, change its category on the Transactions page.
+    </p>
+  );
+}
+
 function CashFlowView({ data }) {
   if (!data?.monthly?.length) return <EmptyState>No transactions in this range.</EmptyState>;
   return (
@@ -121,6 +131,7 @@ function CashFlowView({ data }) {
           </div>
         </div>
       </div>
+      <TransfersNote count={data.transfersExcluded} />
       <div className="mc-card p-6">
         <ResponsiveContainer width="100%" height={260}>
           <BarChart data={data.monthly}>
@@ -186,7 +197,7 @@ function SpendingByCategoryView({ data }) {
     <div className="mc-card p-6">
       <ResponsiveContainer width="100%" height={260}>
         <PieChart>
-          <Pie data={data.categories} dataKey="amount" nameKey="category" innerRadius={55} outerRadius={95} paddingAngle={2} strokeWidth={0} isAnimationActive={false}>
+          <Pie data={data.categories.filter((c) => c.amount > 0)} dataKey="amount" nameKey="category" innerRadius={55} outerRadius={95} paddingAngle={2} strokeWidth={0} isAnimationActive={false}>
             {data.categories.map((c, i) => (
               <Cell key={c.category} fill={CHART_PALETTE[i % CHART_PALETTE.length]} />
             ))}
@@ -389,6 +400,7 @@ function BusinessPnlView({ data }) {
           </tbody>
         </table>
       </div>
+      <TransfersNote count={data.transfersExcluded} />
       <EstimatedTaxCard estimatedTax={data.estimatedTax} />
     </div>
   );

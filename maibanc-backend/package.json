@@ -11,7 +11,8 @@
     "prisma:migrate": "prisma migrate dev",
     "prisma:studio": "prisma studio",
     "typecheck": "tsc --noEmit",
-    "test": "node --require ts-node/register/transpile-only --test test/*.test.ts"
+    "test": "node --require ts-node/register/transpile-only --test test/*.test.ts",
+    "test:db": "./test/with-database.sh npm test"
   },
   "dependencies": {
     "@clerk/clerk-react": "^5.61.9",
@@ -21,23 +22,23 @@
     "csv-parse": "^7.0.2",
     "dotenv": "^16.4.7",
     "exceljs": "^4.4.0",
-    "express": "^4.21.2",
+    "express": "^5.3.0",
     "groq-sdk": "^1.5.0",
     "helmet": "^8.0.0",
     "jose": "^6.2.10",
     "multer": "^2.4.0",
     "plaid": "^33.0.0",
+    "prisma": "^6.3.0",
     "react-plaid-link": "^5.0.0",
     "zod": "^3.24.1"
   },
   "devDependencies": {
     "@types/cors": "^2.8.17",
-    "@types/express": "^4.17.21",
+    "@types/express": "^5.0.6",
     "@types/multer": "^2.2.0",
     "@types/node": "^22.10.5",
     "@types/react": "^19.2.18",
     "@types/react-dom": "^19.2.4",
-    "prisma": "^6.3.0",
     "ts-node-dev": "^2.0.0",
     "typescript": "^5.7.3"
   },

@@ -70,6 +70,7 @@ alertsRouter.get("/", requireAuth, async (req, res) => {
 
   const historicalByCategory = new Map<string, number[]>();
   for (const h of historical) {
+    if (h.amount <= 0) continue; // refunds
     if (!historicalByCategory.has(h.category)) historicalByCategory.set(h.category, []);
     historicalByCategory.get(h.category)!.push(h.amount);
   }

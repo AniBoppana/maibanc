@@ -1,9 +1,10 @@
 import { randomUUID } from "crypto";
-import { json, Router, type Request, type Response } from "express";
+import { json, Router } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { prisma } from "../db/client";
 import { requireAuth } from "../middleware/auth";
+import { ruleMatcher } from "../services/categoryRules";
 import { encrypt } from "../services/encryption";
 import {
   applyMapping,
@@ -138,11 +139,7 @@ async function ensureManualItem(userId: string) {
 // over the 100 KB default, and only signed-in users should get the larger limit.
 export const COMMIT_PATH = "/api/imports/commit";
 
-importsRouter.post("/commit", requireAuth, json({ limit: "25mb" }), (req, res, next) => {
-  commitImport(req, res).catch(next);
-});
-
-async function commitImport(req: Request, res: Response) {
+importsRouter.post("/commit", requireAuth, json({ limit: "25mb" }), async (req, res) => {
   const parsed = commitSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -186,6 +183,7 @@ async function commitImport(req: Request, res: Response) {
 
   const dates = transactions.map((t) => t.date).sort();
   const incoming = transactions;
+  const matchRule = ruleMatcher(await prisma.categoryRule.findMany({ where: { userId: req.userId! } }));
 
   // One database transaction, so a failure part-way leaves neither an empty account nor half a statement.
   const result = await prisma.$transaction(
@@ -222,6 +220,7 @@ async function commitImport(req: Request, res: Response) {
             amount: t.amount,
             date: new Date(t.date),
             name: t.name,
+            userCategory: matchRule(t.name),
             taxCategory: applyTaxCategory || null,
             pending: false,
           })),
@@ -235,4 +234,4 @@ async function commitImport(req: Request, res: Response) {
   );
 
   res.status(201).json({ ...result, skipped: (rows && !parsed.data.transactions ? rows.length : incoming.length) - incoming.length });
-}
+});

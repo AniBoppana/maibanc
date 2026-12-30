@@ -61,7 +61,7 @@ const ERROR_MESSAGES = {
 // (see backend routes/imports.ts) — it has no real Plaid connection to
 // reconnect, so it should never show the "needs attention" treatment.
 function needsReconnect(item) {
-  return item.status !== 'active' && item.status !== 'manual';
+  return !['active', 'manual', 'disconnected'].includes(item.status);
 }
 
 function reconnectMessage(item) {
@@ -99,6 +99,54 @@ function ReconnectButton({ itemId, onReconnected }) {
     >
       {fetchUpdateToken.isPending ? 'Preparing…' : 'Reconnect'}
     </button>
+  );
+}
+
+// Asks before removing anything. Keeping history is the safe default; a bank
+// that's already unlinked (or was only ever file imports) can only be deleted.
+function RemoveBank({ item, mutation }) {
+  const [asking, setAsking] = useState(false);
+  const linked = item.status !== 'manual' && item.status !== 'disconnected';
+  const remove = (history) =>
+    mutation.mutate({ itemId: item.id, history }, { onSuccess: () => setAsking(false) });
+
+  if (!asking) {
+    return (
+      <button
+        onClick={() => setAsking(true)}
+        className="font-body text-[12px] font-semibold text-negative hover:underline"
+      >
+        {linked ? 'Disconnect' : 'Delete history'}
+      </button>
+    );
+  }
+
+  return (
+    <div role="group" aria-label={`Remove ${item.institutionName}`} className="max-w-sm text-right font-body text-[12px] text-charcoal">
+      <p className="mb-2">
+        {linked
+          ? 'Keep the transactions already downloaded? If you keep them, they stay in your reports.'
+          : 'Permanently delete these accounts and all their transactions? This cannot be undone.'}
+      </p>
+      <div className="flex flex-wrap justify-end gap-3">
+        {linked && (
+          <button onClick={() => remove('keep')} disabled={mutation.isPending} className="mc-btn-secondary text-[12px]">
+            Disconnect, keep history
+          </button>
+        )}
+        <button
+          onClick={() => remove('delete')}
+          disabled={mutation.isPending}
+          className="font-semibold text-negative hover:underline disabled:opacity-50"
+        >
+          {linked ? 'Disconnect and delete history' : 'Delete permanently'}
+        </button>
+        <button onClick={() => setAsking(false)} className="text-charcoal-soft hover:underline">
+          Cancel
+        </button>
+      </div>
+      {mutation.isError && <p className="mt-2 text-negative">{describeError(mutation.error, 'That did not work.')}</p>}
+    </div>
   );
 }
 
@@ -152,11 +200,11 @@ export default function ConnectBank() {
   });
 
   const deleteItem = useMutation({
-    mutationFn: async (itemId) => api.delete(`/api/plaid/items/${itemId}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['plaidItems'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      showStamp('Disconnected');
+    mutationFn: async ({ itemId, history }) => api.delete(`/api/plaid/items/${itemId}`, { params: { history } }),
+    onSuccess: (_res, { history }) => {
+      // Balances, budgets, reports and net worth can all change.
+      queryClient.invalidateQueries();
+      showStamp(history === 'delete' ? 'Deleted' : 'Disconnected');
     },
   });
 
@@ -229,7 +277,12 @@ export default function ConnectBank() {
           {items.map((item) => (
             <div key={item.id} className="mc-card p-5">
               <div className="mb-3 flex items-center justify-between">
-                <div className="font-display text-[15px] font-bold text-charcoal">{item.institutionName}</div>
+                <div className="font-display text-[15px] font-bold text-charcoal">
+                  {item.institutionName}
+                  {item.status === 'disconnected' && (
+                    <span className="ml-2 font-body text-[12px] font-normal text-charcoal-soft">Disconnected, history kept</span>
+                  )}
+                </div>
                 <div className="flex items-center gap-4">
                   {needsReconnect(item) && (
                     <ReconnectButton
@@ -240,13 +293,7 @@ export default function ConnectBank() {
                       }}
                     />
                   )}
-                  <button
-                    onClick={() => deleteItem.mutate(item.id)}
-                    disabled={deleteItem.isPending}
-                    className="font-body text-[12px] font-semibold text-negative hover:underline"
-                  >
-                    Disconnect
-                  </button>
+                  <RemoveBank item={item} mutation={deleteItem} />
                 </div>
               </div>
               {needsReconnect(item) && (
@@ -272,7 +319,9 @@ export default function ConnectBank() {
                         />
                       </td>
                       <td className="mc-tnum font-body text-[13px] text-charcoal-soft">
-                        ${(a.currentBalance ?? 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                        {a.currentBalance == null
+                          ? '—'
+                          : `$${a.currentBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}`}
                       </td>
                       <td className="text-right">
                         <button

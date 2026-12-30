@@ -37,6 +37,7 @@ export default function SidebarAccounts() {
 
   const grouped = new Map();
   for (const a of data?.accounts ?? []) {
+    if (a.item?.status === 'disconnected') continue;
     if (!grouped.has(a.type)) grouped.set(a.type, []);
     grouped.get(a.type).push(a);
   }

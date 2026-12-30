@@ -29,6 +29,7 @@ model PlaidItem {
   cursor          String?
   institutionId   String?
   institutionName String?
+  // active | expiring | error | manual (file imports) | disconnected (bank unlinked, history kept)
   status          String   @default("active")
   // Plaid's ITEM webhook error_code (e.g. "ITEM_LOGIN_REQUIRED"), set when
   // status becomes "error" so the UI can prompt the right fix (reconnect vs.
@@ -129,6 +130,7 @@ model Transaction {
   name                String
   merchantName        String?
   category            String? // raw Plaid category — always what Plaid last synced, never hand-edited
+  categoryDetailed    String? // Plaid's finer category, e.g. LOAN_PAYMENTS_CREDIT_CARD_PAYMENT
   userCategory        String? // manual override; wins over `category` everywhere it's displayed/aggregated
   taxCategory         String? // DEDUCTIBLE | BUSINESS | CHARITABLE | MEDICAL | EDUCATION | HOME_OFFICE | MILEAGE_TRAVEL
   reassignedAccountId String? // "this charge really belongs to" a different account (e.g. business
