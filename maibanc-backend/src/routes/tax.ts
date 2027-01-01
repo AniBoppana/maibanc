@@ -1,5 +1,11 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
+import { z } from "zod";
 import { prisma } from "../db/client";
+import { audit, categoryName } from "../middleware/audit";
+import { sendCsv } from "../services/csv";
+import { today, yearOf } from "../services/dates";
+import { basisOf } from "../services/invoices";
+import { LINE_KEYS, lineName, scheduleC, scheduleCRows, type LineKey } from "../services/scheduleC";
 import { businessEntries, loadLedger, totals } from "../services/ledger";
 import { addMoney, round2 } from "../services/money";
 import { estimateAnnualTax } from "../services/taxConstants";
@@ -98,4 +104,59 @@ taxRouter.get("/export.csv", async (req, res) => {
   res.setHeader("Content-Type", "text/csv");
   res.setHeader("Content-Disposition", `attachment; filename="maibanc-tax-${year}.csv"`);
   res.send(csv);
+});
+
+/** What Schedule C is asked for: ?year=&basis=cash|accrual&car=mileage|actual. Null if it makes no sense. */
+async function scheduleCOptions(req: Request) {
+  const year = yearOf(req);
+  const basis = await basisOf(req.workspaceId, req.query.basis);
+  const car = z.enum(["mileage", "actual"]).optional().safeParse(req.query.car);
+  return year && basis && car.success ? { year, basis, car: car.data, isBusinessWorkspace: req.isBusinessWorkspace, today: today(req) } : null;
+}
+const BAD_OPTIONS = "Choose a year, and cash or accrual.";
+
+/**
+ * GET /api/tax/schedule-c?year=2026&basis=cash&car=mileage
+ * The year's business income and costs on the lines of Schedule C. An estimate
+ * to go over with a tax professional, not a return.
+ */
+taxRouter.get("/schedule-c", async (req, res) => {
+  const options = await scheduleCOptions(req);
+  if (!options) {
+    res.status(400).json({ error: BAD_OPTIONS });
+    return;
+  }
+  res.json(await scheduleC(req.workspaceId, options));
+});
+
+/** GET /api/tax/schedule-c.csv — the same, as a spreadsheet. */
+taxRouter.get("/schedule-c.csv", async (req, res) => {
+  const options = await scheduleCOptions(req);
+  if (!options) {
+    res.status(400).json({ error: BAD_OPTIONS });
+    return;
+  }
+  sendCsv(res, `maibanc-schedule-c-${options.year}.csv`, scheduleCRows(await scheduleC(req.workspaceId, options)));
+});
+
+const lineSchema = z.object({
+  category: z.string().min(1).max(200),
+  kind: z.enum(["income", "expense"]),
+  line: z.string().nullable(),
+});
+
+/** PUT /api/tax/lines — Body: { category, kind, line | null }. Chooses a category's line; null goes back to the suggestion. */
+taxRouter.put("/lines", async (req, res) => {
+  const parsed = lineSchema.safeParse(req.body);
+  if (!parsed.success || (parsed.data.line !== null && !LINE_KEYS[parsed.data.kind].includes(parsed.data.line as LineKey))) {
+    res.status(400).json({ error: "Choose one of the listed lines." });
+    return;
+  }
+  const { category, kind, line } = parsed.data;
+  const key = { workspaceId: req.workspaceId, kind, category };
+  if (line) {
+    await prisma.categoryTaxLine.upsert({ where: { workspaceId_kind_category: key }, create: { ...key, line }, update: { line } });
+  } else await prisma.categoryTaxLine.deleteMany({ where: key });
+  audit(res, `Tax line of ${categoryName(category)} (${kind}): ${line ? lineName(line as LineKey) : "suggested"}`);
+  res.status(204).send();
 });

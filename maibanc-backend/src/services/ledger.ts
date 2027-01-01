@@ -131,7 +131,8 @@ export function classify(transactions: ClassifiableTransaction[]): Kind[] {
 
 export type LedgerFilter = { from?: Date; to?: Date; accountIds?: string[]; tag?: string; businessOnly?: boolean };
 
-async function loadClassified(workspaceId: string, filter: LedgerFilter) {
+/** Transactions with what each means, and the account it is attributed to. */
+export async function loadClassified(workspaceId: string, filter: LedgerFilter) {
   const margin = PAIR_WINDOW_DAYS * DAY_MS;
   const accountSelect = { select: { id: true, type: true, isBusiness: true } } as const;
   const rows = await prisma.transaction.findMany({
@@ -162,28 +163,32 @@ async function loadClassified(workspaceId: string, filter: LedgerFilter) {
     );
 }
 
+type Classified = Awaited<ReturnType<typeof loadClassified>>[number];
+
+/** One entry for a transaction, or one per split. */
+export function entriesOf(t: Classified): LedgerEntry[] {
+  const common = {
+    transactionId: t.id,
+    accountId: t.effectiveAccount.id,
+    date: t.date,
+    name: t.merchantName ?? t.name,
+    taxCategory: t.taxCategory,
+    isBusiness: t.effectiveAccount.isBusiness,
+  };
+  if (t.splits.length === 0) {
+    return [{ ...common, category: t.userCategory ?? t.category ?? "Uncategorized", kind: t.kind, amount: t.amount }];
+  }
+  return t.splits.map((s) => ({
+    ...common,
+    category: s.category,
+    kind: decided(t) ?? kindOf({ ...t, amount: s.amount, accountType: t.account.type, isSplit: true }, s.category),
+    amount: s.amount,
+  }));
+}
+
 /** One entry per transaction, or per split for split transactions. */
 export async function loadLedger(workspaceId: string, filter: LedgerFilter = {}): Promise<LedgerEntry[]> {
-  const transactions = await loadClassified(workspaceId, filter);
-  return transactions.flatMap((t) => {
-    const common = {
-      transactionId: t.id,
-      accountId: t.effectiveAccount.id,
-      date: t.date,
-      name: t.merchantName ?? t.name,
-      taxCategory: t.taxCategory,
-      isBusiness: t.effectiveAccount.isBusiness,
-    };
-    if (t.splits.length === 0) {
-      return [{ ...common, category: t.userCategory ?? t.category ?? "Uncategorized", kind: t.kind, amount: t.amount }];
-    }
-    return t.splits.map((s) => ({
-      ...common,
-      category: s.category,
-      kind: decided(t) ?? kindOf({ ...t, amount: s.amount, accountType: t.account.type, isSplit: true }, s.category),
-      amount: s.amount,
-    }));
-  });
+  return (await loadClassified(workspaceId, filter)).flatMap(entriesOf);
 }
 
 export const sumAmounts = (entries: { amount: number }[]) => sumMoney(entries.map((e) => e.amount));

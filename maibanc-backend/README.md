@@ -44,6 +44,10 @@ All financial data belongs to a workspace. Everyone has a Personal one and can a
 
 Amounts are exact decimals in the database and numbers in the app. Use `src/services/money.ts` to add and round them.
 
+## Books
+
+Financial statements come from double entries in `src/services/books.ts`. They are worked out from transactions, invoices, bills and balances on each request and never stored, so they cannot fall out of step with them. A payment matched to a bank transaction is the same money, and counts once. Other reports read transactions only (`src/services/ledger.ts`).
+
 ## Dates
 
 Days are stored as midnight UTC. Requests that depend on the current day take `?today=YYYY-MM-DD`, the day where the user is. Use `src/services/dates.ts`.
@@ -106,6 +110,11 @@ Days are stored as midnight UTC. Requests that depend on the current day take `?
 | PATCH, DELETE | /api/invoices/:id/payments/:paymentId | Match or remove a payment |
 | PUT, DELETE | /api/invoices/:id/repeat | Draft a copy on a schedule (made by the daily job) |
 | GET | /api/books/owed | Money owed to and by the workspace, by how late it is (`?asOf=`) |
+| GET | /api/books/profit-loss, /profit-loss.csv | Profit and loss (`?from=&to=&basis=cash\|accrual&compare=previous\|year`) |
+| GET | /api/books/balance-sheet, /balance-sheet.csv | Balance sheet on any day (`?asOf=&basis=&compareTo=`) |
+| GET | /api/books/journal.csv | The double entries behind them |
+| GET | /api/tax/schedule-c, /schedule-c.csv | A year's business income and costs by Schedule C line (`?year=&basis=&car=`) |
+| PUT | /api/tax/lines | Choose the Schedule C line for a category |
 | GET, POST | /api/mileage | A year's trips, rates and totals (`?year=`), log a trip |
 | PATCH, DELETE | /api/mileage/:id | Change or delete a trip |
 | PUT | /api/mileage/rates | Use your own rate per mile from a day to the end of that year |
@@ -153,6 +162,12 @@ src/
     transactionSync.ts      Cursor-based incremental transaction sync
     budgets.ts              Rollover and spending this month
     debts.ts                Amortization, snowball and avalanche
+    invoices.ts             Invoice totals, numbering, status and repeats
+    matching.ts             Matching payments to bank transactions
+    owed.ts                 Money owed, by how late it is
+    mileage.ts              Mileage rates and totals
+    books.ts                Double entries, profit and loss, balance sheet
+    scheduleC.ts            Categories on the lines of Schedule C
     manualTransactions.ts   Changing transactions and balances kept by hand
     forecastService.ts      Category trends, recurring detection, budget pacing, projections
 prisma/

@@ -130,3 +130,12 @@ export async function runRepeatingInvoices(today: Date): Promise<number> {
   }
   return made;
 }
+
+/** The basis asked for, or the one this workspace's statements open with. Null if it is neither. */
+export async function basisOf(workspaceId: string, asked: unknown): Promise<"cash" | "accrual" | null> {
+  if (asked === undefined) {
+    const settings = await prisma.businessSettings.findUnique({ where: { workspaceId } });
+    return settings?.basis === "accrual" ? "accrual" : "cash";
+  }
+  return asked === "cash" || asked === "accrual" ? asked : null;
+}

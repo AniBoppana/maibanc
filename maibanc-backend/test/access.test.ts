@@ -81,6 +81,9 @@ const ROUTES: Record<string, Case> = {
   "GET /api/networth/history": {},
   "GET /api/tax/summary": {},
   "GET /api/tax/export.csv": {},
+  "GET /api/tax/schedule-c": {},
+  "GET /api/tax/schedule-c.csv": {},
+  "PUT /api/tax/lines": { body: () => ({ category: "Ads", kind: "expense", line: "ADVERTISING" }), status: 204 },
   "GET /api/business/pnl": {},
   "GET /api/alerts": {},
   "GET /api/reports/:type": { path: (i) => `/api/reports/transaction-detail?accountIds=${i.account}` },
@@ -149,6 +152,11 @@ const ROUTES: Record<string, Case> = {
   "DELETE /api/invoices/:id/repeat": { path: (i) => `/api/invoices/${i.invoice}/repeat`, status: 204 },
 
   "GET /api/books/owed": {},
+  "GET /api/books/profit-loss": { path: () => `/api/books/profit-loss?from=${day}&to=${day}&compare=year` },
+  "GET /api/books/profit-loss.csv": { path: () => `/api/books/profit-loss.csv?from=${day}&to=${day}` },
+  "GET /api/books/balance-sheet": {},
+  "GET /api/books/balance-sheet.csv": {},
+  "GET /api/books/journal.csv": { path: () => `/api/books/journal.csv?from=${day}&to=${day}` },
 
   "GET /api/mileage": {},
   "GET /api/mileage/export.csv": {},
@@ -248,6 +256,7 @@ async function seed() {
   const estimate = await prisma.invoice.create({ data: document("estimate") });
   const trip = await prisma.mileageTrip.create({ data: { ...scoped, date: new Date(day), kind: "business", miles: 10, purpose: "secret trip" } });
   const rate = await prisma.mileageRate.create({ data: { ...scoped, kind: "business", effectiveFrom: new Date("2020-01-01"), rate: 0.5 } });
+  await prisma.categoryTaxLine.create({ data: { ...scoped, kind: "expense", category: "secret mapping", line: "SUPPLIES" } });
   await prisma.debtTerms.create({ data: { accountId: card.id, annualRate: 10, minimumPayment: 20 } });
   return {
     people, personal, workspace, outsiderWorkspace, member: memberIds.bookkeeper, item: item.id, account: account.id, card: card.id,
@@ -355,7 +364,7 @@ test("a customer cannot read or change another customer's data on any route", { 
         prisma.budget.findMany({ where }), prisma.categoryRule.findMany({ where }), prisma.savingsGoal.findMany({ where }), prisma.groupedCategory.findMany({ where }),
         prisma.bill.findMany({ where, include: { payments: true, parts: true } }),
         prisma.contact.findMany({ where }), prisma.businessSettings.findMany({ where }),
-        prisma.mileageTrip.findMany({ where }), prisma.mileageRate.findMany({ where }),
+        prisma.mileageTrip.findMany({ where }), prisma.mileageRate.findMany({ where }), prisma.categoryTaxLine.findMany({ where }),
         prisma.invoice.findMany({ where, include: { lines: true, payments: true, repeat: true } }),
       ])
     );

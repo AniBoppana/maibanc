@@ -50,6 +50,7 @@ model Workspace {
   businessSettings  BusinessSettings?
   mileageTrips      MileageTrip[]
   mileageRates      MileageRate[]
+  categoryTaxLines  CategoryTaxLine[]
 }
 
 model Membership {
@@ -597,4 +598,18 @@ model MileageRate {
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, kind, effectiveFrom])
+}
+
+// The Schedule C line a category belongs on, where the user chose one. Other
+// categories get the suggestion in services/scheduleC.ts.
+model CategoryTaxLine {
+  id          String @id @default(cuid())
+  workspaceId String
+  kind        String // income | expense: a category can have both
+  category    String
+  line        String // a key from services/scheduleC.ts, because line numbers change from year to year
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind, category])
 }
