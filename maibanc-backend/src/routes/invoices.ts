@@ -4,7 +4,7 @@ import { prisma } from "../db/client";
 import { audit, dollars } from "../middleware/audit";
 import { attempt, Refusal } from "../middleware/refusal";
 import { dueAfter, FREQUENCIES } from "../services/bills";
-import { addDays, dayInput, daysBetween, dayString, today } from "../services/dates";
+import { addDays, dayInput, daysBetween, dayString, readableDay, today } from "../services/dates";
 import {
   copyToInvoice, INVOICE_KINDS, invoiceStatus, invoiceTotals, paidSoFar, returnNumber, takeNumber, type InvoiceKind,
 } from "../services/invoices";
@@ -460,7 +460,7 @@ invoicesRouter.put("/:id/repeat", async (req: Request<{ id: string }>, res) => {
     })
   );
   if (!done) return;
-  audit(res, `Set ${title(done)} to repeat ${frequency} from ${dayString(nextDate)}`);
+  audit(res, `Set ${title(done)} to repeat ${frequency} from ${readableDay(nextDate)}`);
   res.status(204).send();
 });
 

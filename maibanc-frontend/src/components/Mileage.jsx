@@ -161,10 +161,11 @@ export default function Mileage() {
     setEditing(null);
     queryClient.invalidateQueries();
   };
+  const [confirming, setConfirming] = useState(null);
   const remove = useMutation({ mutationFn: async (id) => api.delete(`/api/mileage/${id}`), onSuccess: done });
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <PageHeader
         title="Mileage"
         actions={
@@ -194,7 +195,7 @@ export default function Mileage() {
           <div className="mb-6 grid grid-cols-1 gap-4 sm:grid-cols-3">
             {data.totals.map((t) => (
               <div key={t.kind} className="mc-card p-5">
-                <div className="font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">{KINDS[t.kind]}</div>
+                <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">{KINDS[t.kind]}</div>
                 <div className="mc-tnum mt-1 font-display text-xl font-bold text-charcoal">{t.miles.toLocaleString('en-US')} miles</div>
                 <div className="mc-tnum font-body text-[12.5px] text-charcoal-soft">
                   {t.missingRate ? 'Set a rate below to see what it comes to' : `${formatMoney(t.amount)} at the rates below`}
@@ -230,8 +231,13 @@ export default function Mileage() {
                     {canEdit && (
                       <>
                         <LinkButton onClick={() => setEditing(t.id)}>Edit</LinkButton>
-                        <LinkButton tone="text-negative" disabled={remove.isPending} onClick={() => remove.mutate(t.id)}>
-                          Delete
+                        <LinkButton
+                          tone="text-negative"
+                          disabled={remove.isPending}
+                          onClick={() => (confirming === t.id ? remove.mutate(t.id) : setConfirming(t.id))}
+                          onBlur={() => setConfirming(null)}
+                        >
+                          {confirming === t.id ? 'Delete This Trip?' : 'Delete'}
                         </LinkButton>
                       </>
                     )}

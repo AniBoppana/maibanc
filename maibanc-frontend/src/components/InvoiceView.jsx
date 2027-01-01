@@ -48,7 +48,7 @@ function Paper({ invoice, settings }) {
       </div>
       <div className="mt-8 flex flex-wrap justify-between gap-6">
         <div>
-          <div className="text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">{isEstimate ? 'For' : 'Bill To'}</div>
+          <div className="text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">{isEstimate ? 'For' : 'Bill To'}</div>
           <div className="mt-1 font-semibold">{invoice.contact.name}</div>
           {invoice.contact.address && <div className="whitespace-pre-line text-[12.5px]">{invoice.contact.address}</div>}
           {invoice.contact.email && <div className="text-[12.5px]">{invoice.contact.email}</div>}
@@ -278,13 +278,13 @@ export default function InvoiceView({ id, onBack, onOpen, onCopy }) {
   );
   if (error) {
     return (
-      <div className="p-10">
+      <div className="p-8">
         {back}
         <ErrorNote>{describeError(error, "Couldn't load this invoice.")}</ErrorNote>
       </div>
     );
   }
-  if (!data) return <div className="p-10 font-body text-sm text-charcoal-soft">Loading…</div>;
+  if (!data) return <div className="p-8 font-body text-sm text-charcoal-soft">Loading…</div>;
 
   const { invoice, settings } = data;
   const isEstimate = invoice.kind === 'estimate';
@@ -294,7 +294,7 @@ export default function InvoiceView({ id, onBack, onOpen, onCopy }) {
   const deletable = isEstimate || invoice.status === 'draft';
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       {back}
       {mode === 'edit' ? (
         <InvoiceForm kind={invoice.kind} settings={settings} source={invoice} invoiceId={id} onSaved={() => setMode(null)} onCancel={() => setMode(null)} />

@@ -94,7 +94,7 @@ export default function Invoices({ params }) {
     );
   }
   return (
-    <div className="p-10">
+    <div className="p-8">
       <PageHeader
         title="Invoices & Estimates"
         actions={

@@ -79,7 +79,7 @@ export function ManualAccountActions({ account }) {
     },
   });
   if (!canEdit) return null;
-  const link = 'font-body text-[11.5px] font-semibold hover:underline disabled:opacity-50';
+  const link = 'font-body text-[12px] font-semibold hover:underline disabled:opacity-50';
   const cancel = (
     <button type="button" onClick={() => setMode(null)} className={`${link} text-charcoal-soft`}>
       Cancel
@@ -135,7 +135,7 @@ export function ManualAccountActions({ account }) {
           )}
         </div>
       )}
-      {change.error && <p className="mt-1 font-body text-[11.5px] text-negative">{describeError(change.error, 'That did not work.')}</p>}
+      {change.error && <p className="mt-1 font-body text-[12px] text-negative">{describeError(change.error, 'That did not work.')}</p>}
     </div>
   );
 }

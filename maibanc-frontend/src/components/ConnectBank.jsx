@@ -2,6 +2,7 @@ import { usePlaidLink } from 'react-plaid-link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import api, { describeError } from '../api';
+import { formatMoney } from '../format';
 import { useStamp } from '../useStamp';
 import { useWorkspace } from '../workspace';
 import ImportPanel from './ImportPanel';
@@ -23,7 +24,7 @@ function EditableAccountName({ account, onSave, disabled }) {
         className="group flex items-center gap-1.5 text-left font-body text-[13px] text-charcoal"
       >
         {account.nickname ?? account.name}
-        <span className="text-[11px] text-charcoal-soft opacity-0 group-hover:opacity-100">Rename</span>
+        <span className="text-[12px] text-charcoal-soft opacity-0 group-hover:opacity-100">Rename</span>
       </button>
     );
   }
@@ -171,7 +172,7 @@ function MoveAccount({ account, onMoved }) {
         value=""
         onChange={(e) => setTarget(targets.find((w) => w.id === e.target.value) ?? null)}
         aria-label={`Move ${account.nickname ?? account.name} to another workspace`}
-        className="mc-select mt-1 block py-0.5 text-[11.5px]"
+        className="mc-select mc-select-sm mt-1.5 block"
       >
         <option value="">Move to…</option>
         {targets.map((w) => (
@@ -185,7 +186,7 @@ function MoveAccount({ account, onMoved }) {
   return (
     <div className="mt-1 max-w-sm font-body text-[12px] text-charcoal">
       <p className="mb-1.5">
-        Move this account and its transactions to {target.name}? It keeps updating. Bills and savings goals here stop being linked to it.
+        Move this account and its transactions to {target.name}? It keeps updating. Bills, savings goals and matched payments here stop being linked to it.
       </p>
       <div className="flex gap-3">
         <button onClick={() => move.mutate()} disabled={move.isPending} className="font-semibold text-green hover:underline">
@@ -290,21 +291,21 @@ export default function ConnectBank() {
   }, [isOAuthReturn, ready, open]);
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <div className="mb-2 flex items-center gap-3">
         <h1 className="font-display text-2xl font-bold text-charcoal">Connect Bank</h1>
         {stamp && <span className="mc-chip bg-green-soft text-green">{stamp}</span>}
       </div>
       <p className="mb-6 max-w-md font-body text-[13.5px] text-charcoal-soft">
         {isOwner
-          ? 'Link a bank, credit card, brokerage, retirement, or business account via Plaid.'
+          ? 'Link a bank, credit card, brokerage, retirement, or business account. Connections are handled securely by Plaid.'
           : 'Only an owner of this workspace can connect or disconnect banks.'}
       </p>
 
       {isOAuthReturn && !linkToken && (
         <div className="mb-6 max-w-md rounded-xl border border-negative/30 bg-coral-soft p-4 font-body text-[13px] text-negative">
-          Lost track of that connection after returning from your bank's login page (the browser
-          session storage was cleared). Please click "Link an Account" and try again.
+          The connection was interrupted on the way back from your bank. Please click
+          "Link an Account" and try again.
         </div>
       )}
 
@@ -320,7 +321,7 @@ export default function ConnectBank() {
         </div>
       )}
 
-      <h2 className="mb-3 font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+      <h2 className="mb-3 font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
         Connected Institutions
       </h2>
       {isLoading ? (
@@ -390,7 +391,7 @@ export default function ConnectBank() {
                       <td className="mc-tnum font-body text-[13px] text-charcoal-soft">
                         {a.currentBalance == null
                           ? '—'
-                          : `$${a.currentBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}`}
+                          : formatMoney(a.currentBalance)}
                       </td>
                       <td className="text-right">
                         <button

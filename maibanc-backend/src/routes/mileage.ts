@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../db/client";
 import { audit } from "../middleware/audit";
 import { sendCsv } from "../services/csv";
-import { dayInput, dayString, yearOf } from "../services/dates";
+import { dayInput, dayString, readableDay, yearOf } from "../services/dates";
 import { irsRates, mileageYear, rateOn, TRIP_KINDS, type TripKind } from "../services/mileage";
 
 /** The mileage log, and the rates it is worth. */
@@ -57,7 +57,7 @@ const fields = z.object({
   purpose: z.string().trim().min(1).max(200),
 });
 const INVALID = "Enter the date, the miles and what the trip was for.";
-const label = (t: { miles: number; date: Date; purpose: string }) => `${t.miles} miles on ${dayString(t.date)}, "${t.purpose}"`;
+const label = (t: { miles: number; date: Date; purpose: string }) => `${t.miles} miles on ${readableDay(t.date)}, "${t.purpose}"`;
 
 const findOwn = (req: Request<{ id: string }>) => prisma.mileageTrip.findFirst({ where: { id: req.params.id, workspaceId: req.workspaceId } });
 
@@ -89,7 +89,7 @@ mileageRouter.put("/rates", async (req, res) => {
   const { kind, from, rate } = parsed.data;
   const key = { workspaceId: req.workspaceId, kind, effectiveFrom: from };
   const saved = await prisma.mileageRate.upsert({ where: { workspaceId_kind_effectiveFrom: key }, create: { ...key, rate }, update: { rate } });
-  audit(res, `Set the ${kind} mileage rate to $${rate} a mile from ${dayString(from)}`, saved.id);
+  audit(res, `Set the ${kind} mileage rate to $${rate} a mile from ${readableDay(from)}`, saved.id);
   res.json({ rate: { id: saved.id } });
 });
 
@@ -101,7 +101,7 @@ mileageRouter.delete("/rates/:id", async (req, res) => {
     return;
   }
   await prisma.mileageRate.delete({ where: { id: rate.id } });
-  audit(res, `Removed the ${rate.kind} mileage rate from ${dayString(rate.effectiveFrom)}`);
+  audit(res, `Removed the ${rate.kind} mileage rate from ${readableDay(rate.effectiveFrom)}`);
   res.status(204).send();
 });
 

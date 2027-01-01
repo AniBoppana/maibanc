@@ -252,7 +252,7 @@ export default function Debts() {
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['debts'] });
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <h1 className="mb-1 font-display text-2xl font-bold text-charcoal">Loans &amp; Debt</h1>
       <p className="mb-6 max-w-lg font-body text-[13.5px] text-charcoal-soft">
         What you owe, when it ends, and how to get there sooner. These are estimates: your lender's own figures decide.

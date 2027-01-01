@@ -328,7 +328,7 @@ export default function Workspace() {
   const [stamp, showStamp] = useStamp();
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <div className="mb-1 flex items-center gap-3">
         <h1 className="font-display text-2xl font-bold text-charcoal">Workspace</h1>
         {stamp && <span className="mc-chip bg-green-soft text-green">{stamp}</span>}

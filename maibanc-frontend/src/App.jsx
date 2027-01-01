@@ -47,7 +47,6 @@ import {
   IconMenu,
 } from './Icons';
 import './App.css';
-import './monarch.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -68,7 +67,7 @@ const PAGES = [
   { id: 'reconcile', label: 'Reconcile', icon: IconCheck, component: Reconcile },
   { id: 'bills', label: 'Bills', icon: IconReceipt, component: Bills },
   { id: 'investments', label: 'Investments', icon: IconBarChart, component: Investments },
-  { id: 'forecast', label: 'Calendar / Forecast', icon: IconCalendar, component: Forecast },
+  { id: 'forecast', label: 'Calendar & Forecast', icon: IconCalendar, component: Forecast },
   { id: 'budgets', label: 'Budgets', icon: IconTarget, component: Budgets },
   { id: 'debts', label: 'Loans & Debt', icon: IconTrendDown, component: Debts },
   { id: 'networth', label: 'Net Worth', icon: IconTrendUp, component: NetWorth },
@@ -162,7 +161,7 @@ function WorkspaceSwitcher() {
   const { workspaces, current, switchTo } = useWorkspace();
   if (workspaces.length < 2) return null;
   return (
-    <div className="mb-5 px-2">
+    <div className="mb-4 px-2">
       <select
         value={current.id}
         onChange={(e) => switchTo(e.target.value)}
@@ -235,18 +234,18 @@ function AppShell() {
       </header>
       <aside
         id="sidebar"
-        className={`mc-sidebar w-full shrink-0 flex-col overflow-y-auto px-4 py-6 md:flex md:w-64 ${menuOpen ? 'flex' : 'hidden'}`}
+        className={`mc-sidebar w-full shrink-0 flex-col overflow-y-auto px-3 py-5 md:flex md:w-60 ${menuOpen ? 'flex' : 'hidden'}`}
       >
-        <div className="mb-8 flex items-center justify-between px-2">
+        <div className="mb-5 flex items-center justify-between px-2">
           <img src="/logo.svg" alt="Maibanc" className="h-7 w-auto" />
           <UserButton appearance={CLERK_APPEARANCE} />
         </div>
         <WorkspaceSwitcher />
-        <nav className="flex flex-col gap-1">
+        <nav className="flex flex-col gap-0.5">
           {pages.filter((p) => !p.business).map(navItem)}
           {business.length > 0 && (
             <>
-              <div className="mt-4 px-3.5 pb-1 font-body text-[10.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+              <div className="mt-4 px-3 pb-1 font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
                 Running a Business
               </div>
               {business.map(navItem)}
@@ -256,7 +255,7 @@ function AppShell() {
         <SidebarAccounts />
       </aside>
 
-      <main className={`min-h-screen min-w-0 flex-1 overflow-y-auto ${menuOpen ? 'hidden md:block' : ''}`}>
+      <main className={`min-w-0 flex-1 ${menuOpen ? 'hidden md:block' : ''}`}>
         <NavigationContext.Provider value={navigate}>
           <InviteBanner />
           <ActivePage key={`${current.id}:${active.id}`} params={pageParams} />
@@ -270,7 +269,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <SignedOut>
-        <div className="mc-shell flex min-h-screen items-center justify-center p-6">
+        <div className="mc-shell flex items-center justify-center p-6">
           <div className="w-full max-w-sm">
             <img src="/logo.svg" alt="Maibanc" className="mx-auto mb-8 h-8 w-auto" />
             <SignIn appearance={CLERK_APPEARANCE} />

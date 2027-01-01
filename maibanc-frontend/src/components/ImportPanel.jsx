@@ -10,7 +10,7 @@ const TAX_CATEGORIES = [
   { value: 'MEDICAL', label: 'Medical' },
   { value: 'EDUCATION', label: 'Education' },
   { value: 'HOME_OFFICE', label: 'Home Office' },
-  { value: 'MILEAGE_TRAVEL', label: 'Mileage/Travel' },
+  { value: 'MILEAGE_TRAVEL', label: 'Mileage & Travel' },
 ];
 
 // The server accepts 6 MB per request: files grow by a third on the way there, and quotes in JSON count twice.
@@ -223,12 +223,12 @@ export default function ImportPanel({ accounts }) {
 
           {preview.needsMapping && (
             <div className="space-y-3">
-              <p className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">
+              <p className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
                 Match Columns
               </p>
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <label className="block">
-                  <span className="mb-1 block font-body text-[11px] text-charcoal-soft">Date column</span>
+                  <span className="mb-1 block font-body text-[12px] text-charcoal-soft">Date column</span>
                   <select
                     value={mapping.date ?? ''}
                     onChange={(e) => setMapping((m) => ({ ...m, date: e.target.value || null }))}
@@ -241,7 +241,7 @@ export default function ImportPanel({ accounts }) {
                   </select>
                 </label>
                 <label className="block">
-                  <span className="mb-1 block font-body text-[11px] text-charcoal-soft">Description column</span>
+                  <span className="mb-1 block font-body text-[12px] text-charcoal-soft">Description column</span>
                   <select
                     value={mapping.name ?? ''}
                     onChange={(e) => setMapping((m) => ({ ...m, name: e.target.value || null }))}
@@ -254,7 +254,7 @@ export default function ImportPanel({ accounts }) {
                   </select>
                 </label>
                 <label className="block">
-                  <span className="mb-1 block font-body text-[11px] text-charcoal-soft">Amount format</span>
+                  <span className="mb-1 block font-body text-[12px] text-charcoal-soft">Amount format</span>
                   <select value={amountMode} onChange={(e) => setAmountMode(e.target.value)} className="mc-select w-full">
                     <option value="single">One signed column</option>
                     <option value="debit-credit">Separate debit/credit</option>
@@ -264,7 +264,7 @@ export default function ImportPanel({ accounts }) {
 
               {amountMode === 'single' ? (
                 <label className="block max-w-xs">
-                  <span className="mb-1 block font-body text-[11px] text-charcoal-soft">Amount column</span>
+                  <span className="mb-1 block font-body text-[12px] text-charcoal-soft">Amount column</span>
                   <select
                     value={mapping.amount ?? ''}
                     onChange={(e) => setMapping((m) => ({ ...m, amount: e.target.value || null }))}
@@ -275,7 +275,7 @@ export default function ImportPanel({ accounts }) {
                       <option key={h} value={h}>{h}</option>
                     ))}
                   </select>
-                  <span className="mt-1 block font-body text-[10.5px] text-charcoal-soft">
+                  <span className="mt-1 block font-body text-[11.5px] text-charcoal-soft">
                     We detect whether your bank records purchases as negative. Check the preview
                     below: an everyday purchase should show red (money out).
                   </span>
@@ -287,7 +287,7 @@ export default function ImportPanel({ accounts }) {
               ) : (
                 <div className="grid grid-cols-2 gap-3 max-w-md">
                   <label className="block">
-                    <span className="mb-1 block font-body text-[11px] text-charcoal-soft">Debit column</span>
+                    <span className="mb-1 block font-body text-[12px] text-charcoal-soft">Debit column</span>
                     <select
                       value={mapping.debit ?? ''}
                       onChange={(e) => setMapping((m) => ({ ...m, debit: e.target.value || null }))}
@@ -300,7 +300,7 @@ export default function ImportPanel({ accounts }) {
                     </select>
                   </label>
                   <label className="block">
-                    <span className="mb-1 block font-body text-[11px] text-charcoal-soft">Credit column</span>
+                    <span className="mb-1 block font-body text-[12px] text-charcoal-soft">Credit column</span>
                     <select
                       value={mapping.credit ?? ''}
                       onChange={(e) => setMapping((m) => ({ ...m, credit: e.target.value || null }))}
@@ -319,7 +319,7 @@ export default function ImportPanel({ accounts }) {
 
           {livePreviewRows.length > 0 && (
             <div>
-              <p className="mb-2 font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">
+              <p className="mb-2 font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
                 Preview
               </p>
               <table className="mc-table w-full">
@@ -346,7 +346,7 @@ export default function ImportPanel({ accounts }) {
           )}
 
           <div className="space-y-3 border-t border-line pt-4">
-            <p className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">
+            <p className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
               Import Into
             </p>
             <div className="flex gap-2">
@@ -392,7 +392,7 @@ export default function ImportPanel({ accounts }) {
             )}
 
             <label className="block max-w-xs">
-              <span className="mb-1 block font-body text-[11px] text-charcoal-soft">Tag all imported rows as</span>
+              <span className="mb-1 block font-body text-[12px] text-charcoal-soft">Tag all imported rows as</span>
               <select value={taxCategory} onChange={(e) => setTaxCategory(e.target.value)} className="mc-select w-full">
                 {TAX_CATEGORIES.map((tc) => (
                   <option key={tc.value} value={tc.value}>{tc.label}</option>

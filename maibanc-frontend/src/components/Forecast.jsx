@@ -59,36 +59,16 @@ function buildMonthGrid(year, month) {
   return cells;
 }
 
-// Recurring charges only carry a single predicted nextExpected date from
-// the backend. Projects that forward/backward by the detected cadence
-// (nextExpected − lastSeen) to cover whatever month is currently in view.
-function projectRecurringOccurrences(recurring, monthStart, monthEnd) {
-  const occurrences = [];
-  for (const r of recurring) {
-    const last = new Date(r.lastSeen);
-    const next = new Date(r.nextExpected);
-    const intervalMs = next.getTime() - last.getTime();
-    if (!(intervalMs > 0)) continue;
+const ITEM_STYLES = { paid: 'bg-green-soft', overdue: 'bg-coral-soft', bill: 'bg-blue-soft', recurring: 'bg-gold-soft' };
+const itemStyle = (item) => ITEM_STYLES[item.status] ?? ITEM_STYLES[item.kind];
+const LEGEND = [
+  ['bill', 'Bill due'],
+  ['overdue', 'Overdue bill'],
+  ['paid', 'Paid bill'],
+  ['recurring', 'Expected recurring charge'],
+];
 
-    let occ = next;
-    let guard = 0;
-    while (occ > monthStart && guard < 60) {
-      occ = new Date(occ.getTime() - intervalMs);
-      guard++;
-    }
-    guard = 0;
-    while (occ <= monthEnd && guard < 60) {
-      if (occ >= monthStart) {
-        occurrences.push({ date: occ, merchant: r.merchant, amount: r.averageAmount, category: r.category });
-      }
-      occ = new Date(occ.getTime() + intervalMs);
-      guard++;
-    }
-  }
-  return occurrences;
-}
-
-function MonthCalendar({ recurring }) {
+function MonthCalendar() {
   const navigate = useNavigate();
   const [cursor, setCursor] = useState(() => {
     const now = new Date();
@@ -104,12 +84,8 @@ function MonthCalendar({ recurring }) {
   // is already 6:59am UTC on the 1st).
   const monthStartStr = `${year}-${pad2(month + 1)}-01`;
   const monthEndStr = `${year}-${pad2(month + 1)}-${pad2(daysInMonth)}`;
-  // Separate UTC instants, used only to bound the recurring-charge
-  // projection below (which walks real timestamps, not date strings).
-  const monthStartUTC = new Date(Date.UTC(year, month, 1));
-  const monthEndUTC = new Date(Date.UTC(year, month, daysInMonth, 23, 59, 59, 999));
 
-  const { data: transactions } = useQuery({
+  const { data: transactions, isError: transactionsFailed } = useQuery({
     queryKey: ['transactions-calendar', year, month],
     queryFn: async () => {
       return (await api.get(`/api/transactions?from=${monthStartStr}&to=${monthEndStr}&limit=500`)).data
@@ -129,16 +105,16 @@ function MonthCalendar({ recurring }) {
     return map;
   }, [transactions]);
 
-  const recurringByDay = useMemo(() => {
+  const { data: items, isError: itemsFailed } = useQuery({
+    queryKey: ['forecast', 'calendar', year, month],
+    queryFn: async () =>
+      (await api.get('/api/forecast/calendar', { params: { from: monthStartStr, to: monthEndStr } })).data.items,
+  });
+  const itemsByDay = useMemo(() => {
     const map = new Map();
-    for (const occ of projectRecurringOccurrences(recurring ?? [], monthStartUTC, monthEndUTC)) {
-      const key = utcDateKey(occ.date);
-      if (!map.has(key)) map.set(key, []);
-      map.get(key).push(occ);
-    }
+    for (const item of items ?? []) map.set(item.date, [...(map.get(item.date) ?? []), item]);
     return map;
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [recurring, year, month]);
+  }, [items]);
 
   const todayKey = dateKey(new Date());
 
@@ -151,6 +127,7 @@ function MonthCalendar({ recurring }) {
         <div className="flex gap-2">
           <button
             onClick={() => setCursor(new Date(year, month - 1, 1))}
+            aria-label="Previous month"
             className="mc-btn-secondary px-3 py-1.5 text-[12px]"
           >
             ‹
@@ -166,6 +143,7 @@ function MonthCalendar({ recurring }) {
           </button>
           <button
             onClick={() => setCursor(new Date(year, month + 1, 1))}
+            aria-label="Next month"
             className="mc-btn-secondary px-3 py-1.5 text-[12px]"
           >
             ›
@@ -173,11 +151,11 @@ function MonthCalendar({ recurring }) {
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-px overflow-hidden rounded-lg border border-line bg-line">
+      <div className="grid grid-cols-7 overflow-hidden rounded-lg border-l border-t border-line">
         {WEEKDAYS.map((w) => (
           <div
             key={w}
-            className="bg-cream p-2 text-center font-body text-[10.5px] font-semibold uppercase tracking-wide text-charcoal-soft"
+            className="border-b border-r border-line bg-cream p-2 text-center font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft"
           >
             {w}
           </div>
@@ -185,50 +163,61 @@ function MonthCalendar({ recurring }) {
         {cells.map((cell, i) => {
           const key = dateKey(cell.date);
           const dayTxns = transactionsByDay.get(key) || [];
-          const dayRecurring = recurringByDay.get(key) || [];
+          const dayItems = itemsByDay.get(key) || [];
           const net = dayTxns.reduce((s, t) => s - t.amount, 0);
           return (
             <div
               key={i}
-              className={`min-h-[92px] bg-card p-1.5 ${cell.inMonth ? '' : 'opacity-40'} ${
+              className={`min-h-[92px] border-b border-r border-line p-1.5 ${cell.inMonth ? 'bg-card' : 'bg-cream/60 [&>*]:opacity-50'} ${
                 key === todayKey ? 'ring-2 ring-inset ring-green' : ''
               }`}
             >
-              <div className="font-body text-[11px] text-charcoal-soft">{cell.date.getDate()}</div>
+              <div className="font-body text-[12px] text-charcoal-soft">{cell.date.getDate()}</div>
               {dayTxns.length > 0 && (
                 <button
                   onClick={() => navigate('transactions', { date: key })}
                   title={`View ${dayTxns.length} transaction${dayTxns.length === 1 ? '' : 's'} from this day`}
-                  className={`mt-0.5 block font-body text-[11px] font-semibold hover:underline ${
+                  className={`mt-0.5 block font-body text-[12px] font-semibold hover:underline ${
                     net < 0 ? 'text-negative' : 'text-green'
                   }`}
                 >
                   {net < 0 ? '−' : '+'}${Math.abs(net).toLocaleString('en-US', { maximumFractionDigits: 0 })}
                 </button>
               )}
-              {dayRecurring.slice(0, 2).map((r, idx) => (
-                <div
+              {dayItems.slice(0, 3).map((item, idx) => (
+                <button
                   key={idx}
-                  title={`${r.merchant} — ~${money(r.amount)}`}
-                  className="mt-0.5 truncate rounded bg-gold-soft px-1 py-0.5 font-body text-[9.5px] text-charcoal"
+                  onClick={() => navigate('bills')}
+                  title={`${item.name}, ${item.kind === 'recurring' ? 'about ' : ''}${money(item.amount)}`}
+                  className={`mt-0.5 block w-full truncate rounded px-1.5 py-0.5 text-left font-body text-[11.5px] text-charcoal ${itemStyle(item)}`}
                 >
-                  ⟳ {r.merchant}
-                </div>
+                  {item.name}
+                </button>
               ))}
-              {dayRecurring.length > 2 && (
-                <div className="mt-0.5 font-body text-[9.5px] text-charcoal-soft">+{dayRecurring.length - 2} more</div>
+              {dayItems.length > 3 && (
+                <div
+                  title={dayItems.slice(3).map((item) => item.name).join(', ')}
+                  className="mt-0.5 font-body text-[11.5px] text-charcoal-soft"
+                >
+                  +{dayItems.length - 3} more
+                </div>
               )}
             </div>
           );
         })}
       </div>
 
-      <div className="mt-3 flex items-center gap-4 font-body text-[11px] text-charcoal-soft">
-        <span className="flex items-center gap-1.5">
-          <span className="inline-block h-2.5 w-2.5 rounded-sm bg-gold-soft" />
-          Predicted recurring charge
-        </span>
-        <span>Daily totals reflect actual transactions for that day.</span>
+      {(transactionsFailed || itemsFailed) && (
+        <p className="mt-3 font-body text-[12.5px] text-negative">Part of this month couldn't be loaded. Please reload the page.</p>
+      )}
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 font-body text-[12px] text-charcoal-soft">
+        {LEGEND.map(([style, label]) => (
+          <span key={style} className="flex items-center gap-1.5">
+            <span className={`inline-block h-2.5 w-2.5 rounded-sm ${ITEM_STYLES[style]}`} />
+            {label}
+          </span>
+        ))}
+        <span>Daily totals are money in less money out. Select one to see its transactions.</span>
       </div>
     </div>
   );
@@ -240,16 +229,16 @@ export default function Forecast() {
     queryFn: async () => (await api.get('/api/forecast')).data,
   });
 
-  if (isLoading) return <div className="p-10 font-body text-sm text-charcoal-soft">Loading forecast…</div>;
+  if (isLoading) return <div className="p-8 font-body text-sm text-charcoal-soft">Loading forecast…</div>;
 
   const categoryAverages = forecast?.categoryAverages ?? [];
   const bp = forecast?.balanceProjection;
 
   return (
-    <div className="p-10">
-      <h1 className="mb-8 font-display text-2xl font-bold text-charcoal">Calendar / Forecast</h1>
+    <div className="p-8">
+      <h1 className="mb-6 font-display text-2xl font-bold text-charcoal">Calendar & Forecast</h1>
 
-      <MonthCalendar recurring={forecast?.recurring} />
+      <MonthCalendar />
 
       {bp && (
         <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
@@ -260,11 +249,11 @@ export default function Forecast() {
               value: bp.projectedEndOfMonthBalance,
               accent: bp.projectedEndOfMonthBalance < 0 ? 'text-negative' : 'text-green',
             },
-            { label: 'Remaining Spend', value: bp.projectedRemainingSpend, accent: 'text-negative' },
-            { label: 'Days Remaining', value: bp.daysRemainingInMonth, accent: 'text-charcoal', raw: true },
+            { label: 'Expected Spending Left', value: bp.projectedRemainingSpend, accent: 'text-negative' },
+            { label: 'Days Left This Month', value: bp.daysRemainingInMonth, accent: 'text-charcoal', raw: true },
           ].map((s) => (
             <div key={s.label} className="mc-card p-5">
-              <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">{s.label}</div>
+              <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">{s.label}</div>
               <div className={`mc-tnum mt-1 font-display text-xl font-bold ${s.accent}`}>
                 {s.raw ? s.value : money(s.value)}
               </div>
@@ -276,7 +265,7 @@ export default function Forecast() {
       {categoryAverages.length > 0 && (
         <div className="mb-6 mc-card p-6">
           <h2 className="mb-4 font-display text-[15px] font-bold text-charcoal">
-            Average Monthly Spend, Trailing 3 Months
+            Average Monthly Spending, Last 3 Months
           </h2>
           <ResponsiveContainer width="100%" height={280}>
             <BarChart data={categoryAverages}>
@@ -284,16 +273,16 @@ export default function Forecast() {
               <XAxis
                 dataKey="category"
                 tickFormatter={formatCategory}
-                tick={{ fontSize: 10.5, fill: CHART_CHARCOAL_SOFT }}
+                tick={{ fontSize: 11.5, fill: CHART_CHARCOAL_SOFT }}
                 angle={-35}
                 textAnchor="end"
                 height={80}
                 axisLine={false}
                 tickLine={false}
               />
-              <YAxis tick={{ fontSize: 11, fill: CHART_CHARCOAL_SOFT }} tickFormatter={(v) => money(v, { maximumFractionDigits: 0 })} axisLine={false} tickLine={false} />
-              <Tooltip formatter={(v) => money(v)} labelFormatter={formatCategory} contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }} />
-              <Bar dataKey="monthlyAverage" radius={[6, 6, 0, 0]} isAnimationActive={false}>
+              <YAxis tick={{ fontSize: 12, fill: CHART_CHARCOAL_SOFT }} tickFormatter={(v) => money(v, { maximumFractionDigits: 0 })} axisLine={false} tickLine={false} />
+              <Tooltip separator=": " formatter={(v) => money(v)} labelFormatter={formatCategory} contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }} />
+              <Bar dataKey="monthlyAverage" name="Monthly Average" maxBarSize={72} radius={[6, 6, 0, 0]} isAnimationActive={false}>
                 {categoryAverages.map((entry, i) => (
                   <Cell key={entry.category} fill={CHART_PALETTE[i % CHART_PALETTE.length]} />
                 ))}
@@ -327,14 +316,14 @@ export default function Forecast() {
 
         {forecast?.budgetPacing && forecast.budgetPacing.length > 0 && (
           <div className="mc-card p-6">
-            <h2 className="mb-4 font-display text-[15px] font-bold text-charcoal">Budget Pacing</h2>
+            <h2 className="mb-4 font-display text-[15px] font-bold text-charcoal">Projected Budget Use</h2>
             <div className="space-y-4">
               {forecast.budgetPacing.map((pacing) => (
                 <div key={pacing.category}>
                   <div className="mb-1.5 flex items-baseline justify-between font-body text-[12.5px]">
                     <span className="text-charcoal">{formatCategory(pacing.category)}</span>
                     <span className={`mc-tnum font-semibold ${pacing.onTrack ? 'text-green' : 'text-negative'}`}>
-                      {pacing.projectedPctOfBudget}%
+                      {pacing.projectedPctOfBudget}% of budget
                     </span>
                   </div>
                   <div className="h-2 w-full overflow-hidden rounded-full bg-cream">

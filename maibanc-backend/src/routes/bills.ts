@@ -4,7 +4,7 @@ import { prisma } from "../db/client";
 import { audit, dollars } from "../middleware/audit";
 import { attempt, Refusal } from "../middleware/refusal";
 import { billStatus, dueAfter, FREQUENCIES, leftToPay, type Frequency } from "../services/bills";
-import { addDays, dayInput, daysBetween, dayString, today } from "../services/dates";
+import { addDays, dayInput, daysBetween, dayString, readableDay, today } from "../services/dates";
 import { detectRecurring } from "../services/forecastService";
 import type { Tx } from "../services/manualTransactions";
 import { claimTransaction, countAs, findMatches, releaseTransaction } from "../services/matching";
@@ -134,7 +134,7 @@ billsRouter.post("/", async (req, res) => {
   const bill = await prisma.bill.create({
     data: { ...data, workspaceId: req.workspaceId, firstDue: data.nextDue, billedDays, owedFrom: billedOn ? data.nextDue : null },
   });
-  audit(res, `Added the bill "${bill.name}" of ${dollars(bill.amount)}, due ${dayString(parsed.data.nextDue)}`, bill.id);
+  audit(res, `Added the bill "${bill.name}" of ${dollars(bill.amount)}, due ${readableDay(parsed.data.nextDue)}`, bill.id);
   res.status(201).json({ bill: { id: bill.id } });
 });
 
@@ -262,7 +262,7 @@ for (const action of ["pay", "skip"] as const) {
       })
     );
     if (!done) return;
-    const which = `"${done.bill.name}" due ${dayString(dueDate)}`;
+    const which = `"${done.bill.name}" due ${readableDay(dueDate)}`;
     audit(
       res,
       action === "skip" ? `Skipped ${which}` : done.part ? `Recorded ${dollars(done.amount)} paid towards ${which}` : `Marked ${which} as paid, ${dollars(done.amount)}`

@@ -370,7 +370,7 @@ export default function Bills() {
   const refresh = () => queryClient.invalidateQueries();
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <div className="mb-6 flex items-start justify-between gap-4">
         <div>
           <h1 className="mb-1 font-display text-2xl font-bold text-charcoal">Bills</h1>

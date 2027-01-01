@@ -37,9 +37,9 @@ export function EditableTags({ tags, onSave, disabled }) {
           onChange={(e) => setValue(e.target.value)}
           onKeyDown={(e) => e.key === 'Escape' && setValue(null)}
           placeholder="trip, shared"
-          className="mc-input w-full py-1 text-[11.5px]"
+          className="mc-input w-full py-1 text-[12px]"
         />
-        <button type="submit" className="font-body text-[11px] font-semibold text-green">
+        <button type="submit" className="font-body text-[12px] font-semibold text-green">
           Save
         </button>
       </form>
@@ -48,12 +48,12 @@ export function EditableTags({ tags, onSave, disabled }) {
   return (
     <div className="mt-1 flex flex-wrap items-center gap-1">
       {tags.map((t) => (
-        <span key={t} className="mc-chip bg-blue-soft text-[10.5px] text-blue">
+        <span key={t} className="mc-chip bg-blue-soft text-[11.5px] text-blue">
           {t}
         </span>
       ))}
       {!disabled && (
-        <button onClick={() => setValue(tags.join(', '))} className="font-body text-[10.5px] text-charcoal-soft hover:underline">
+        <button onClick={() => setValue(tags.join(', '))} className="font-body text-[11.5px] text-charcoal-soft hover:underline">
           {tags.length > 0 ? 'Edit tags' : '+ Tag'}
         </button>
       )}
@@ -72,7 +72,7 @@ function TagRow({ tag, count, onChanged }) {
       onChanged();
     },
   });
-  const link = 'font-body text-[11.5px] font-semibold hover:underline';
+  const link = 'font-body text-[12px] font-semibold hover:underline';
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line py-2 font-body text-[12.5px]">
       {mode === 'rename' ? (

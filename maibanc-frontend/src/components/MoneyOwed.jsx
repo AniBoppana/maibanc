@@ -67,7 +67,7 @@ export default function MoneyOwed() {
     enabled: Boolean(asOf),
   });
   return (
-    <div className="p-10">
+    <div className="p-8">
       <PageHeader
         title="Money Owed"
         actions={

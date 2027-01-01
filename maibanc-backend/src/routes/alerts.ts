@@ -1,5 +1,6 @@
 import { Router } from "express";
 import { prisma } from "../db/client";
+import { dollars } from "../middleware/audit";
 import { addDays, dayString, today } from "../services/dates";
 import { getBudgetPacing } from "../services/forecastService";
 import { billStatus } from "../services/bills";
@@ -17,7 +18,8 @@ function readableCategory(category: string): string {
     .toLowerCase()
     .split("_")
     .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
-    .join(" ");
+    .join(" ")
+    .replace(/ And /g, " & ");
 }
 
 /**
@@ -44,8 +46,8 @@ alertsRouter.get("/", async (req, res) => {
       severity: status === "overdue" ? "critical" : "warning",
       message:
         status === "overdue"
-          ? `${b.name} of $${b.amount.toFixed(2)} was due on ${when}.`
-          : `${b.name} of $${b.amount.toFixed(2)} is due ${due === dayString(day) ? "today" : `on ${when}`}.`,
+          ? `${b.name} of ${dollars(b.amount)} was due on ${when}.`
+          : `${b.name} of ${dollars(b.amount)} is due ${due === dayString(day) ? "today" : `on ${when}`}.`,
     });
   }
 
@@ -75,19 +77,20 @@ alertsRouter.get("/", async (req, res) => {
         severity: a.currentBalance < 0 ? "critical" : "warning",
         message:
           a.currentBalance < 0
-            ? `${label} is overdrawn at $${a.currentBalance.toFixed(2)}.`
-            : `${label} is running low at $${a.currentBalance.toFixed(2)}.`,
+            ? `${label} is overdrawn at ${dollars(a.currentBalance)}.`
+            : `${label} is running low at ${dollars(a.currentBalance)}.`,
       });
     }
   }
 
-  const pacing = await getBudgetPacing(workspaceId);
+  const pacing = await getBudgetPacing(workspaceId, day);
   for (const p of pacing) {
     if (!p.onTrack) {
       alerts.push({
-        id: `budget-${p.category}`,
+        // The month is part of the id, so a dismissed alert returns if next month runs over too.
+        id: `budget-${p.category}-${dayString(day).slice(0, 7)}`,
         severity: p.projectedPctOfBudget >= 125 ? "critical" : "warning",
-        message: `${readableCategory(p.category)} is projected to hit $${p.projectedMonthEnd.toFixed(2)} this month, over ${p.available === p.budget ? `your $${p.budget.toFixed(2)} budget` : `the $${Math.max(0, p.available).toFixed(2)} available after rollover`}.`,
+        message: `${readableCategory(p.category)} is projected to hit ${dollars(p.projectedMonthEnd)} this month, over ${p.available === p.budget ? `your ${dollars(p.budget)} budget` : `the ${dollars(Math.max(0, p.available))} available after rollover`}.`,
       });
     }
   }
@@ -119,7 +122,7 @@ alertsRouter.get("/", async (req, res) => {
       alerts.push({
         id: `unusual-${r.category}-${r.date.getTime()}-${r.amount}`,
         severity: "warning",
-        message: `A $${r.amount.toFixed(2)} charge in ${readableCategory(r.category)} is well above your usual ~$${avg.toFixed(2)}.`,
+        message: `A ${dollars(r.amount)} charge in ${readableCategory(r.category)} is well above your usual ~${dollars(avg)}.`,
       });
     }
   }

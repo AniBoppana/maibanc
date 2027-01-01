@@ -28,7 +28,7 @@ export function ContactForm({ initial = EMPTY, contactId, onDone, onCancel }) {
           <input autoFocus required maxLength={120} value={form.name} onChange={set('name')} className="mc-input w-full" />
         </Field>
         <fieldset>
-          <legend className="mb-1.5 font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">This Is</legend>
+          <legend className="mb-1.5 font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">This Is</legend>
           <div className="flex gap-5 py-2.5 font-body text-[13px] text-charcoal">
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={form.isClient} onChange={set('isClient')} /> A client
@@ -127,7 +127,7 @@ export default function Contacts() {
   const shown = (data ?? []).filter(SHOWN[view]);
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <PageHeader
         title="Clients & Vendors"
         actions={
