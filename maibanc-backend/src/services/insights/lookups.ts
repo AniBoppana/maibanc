@@ -9,6 +9,7 @@ import { detectRecurring, getBalanceProjection, getBudgetPacing } from "../forec
 import { loadLedger, sumAmounts, type LedgerEntry } from "../ledger";
 import { round2, sumMoney } from "../money";
 import { getNetWorthHistory } from "../netWorthService";
+import { moneyOwed } from "../owed";
 import { businessPnlReport, taxSummaryReport } from "../reportsService";
 
 /**
@@ -186,6 +187,21 @@ const LOOKUPS: Lookup[] = [
         regularCharges: recurring.slice(0, MAX_ROWS).map((r) => ({ ...r, nextExpected: dayString(r.nextExpected) })),
         monthEnd,
       };
+    },
+  }),
+
+  lookup({
+    name: "get_money_owed",
+    description: "Unpaid invoices that clients owe, and unpaid bills owed to vendors, with due dates and how late each is.",
+    input: z.object({}),
+    run: async (_input, { workspaceId, today }) => {
+      const { receivable, payable } = await moneyOwed(workspaceId, today, today);
+      const side = ({ items, total }: typeof receivable) => ({
+        total,
+        count: items.length,
+        items: items.slice(0, MAX_ROWS).map(({ who, label, dueDate, balance, daysLate }) => ({ who, label, dueDate, balance, daysLate })),
+      });
+      return { owedByClients: side(receivable), owedToVendors: side(payable) };
     },
   }),
 

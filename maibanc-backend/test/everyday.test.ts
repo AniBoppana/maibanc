@@ -275,7 +275,7 @@ test("bills remind, settle once, and move on", { skip }, async () => {
   assert.deepEqual(clicks.map((c) => c.status).sort(), [200, 409]);
   const next = dayString(addMonths(toDay(at(-2)), 1));
   let bill = (await bills()).get("Late bill");
-  assert.deepEqual([bill.nextDue, bill.payments], [next, [{ dueDate: at(-2), paidOn: at(0), amount: 44 }]]);
+  assert.deepEqual([bill.nextDue, bill.payments.map(({ id: _, ...p }: any) => p)], [next, [{ dueDate: at(-2), paidOn: at(0), amount: 44, transaction: null }]]);
   await ok("POST", `/api/bills/${late}/undo`);
   bill = (await bills()).get("Late bill");
   assert.deepEqual([bill.nextDue, bill.payments], [at(-2), []]);

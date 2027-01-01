@@ -29,6 +29,23 @@ ownerRouter.patch("/", async (req, res) => {
 });
 
 /**
+ * PATCH /api/workspace/business-tools
+ * Body: { enabled: boolean }
+ * Shows or hides the business pages (clients, invoices, mileage and so on) for
+ * everyone in this workspace. Hiding them keeps their records.
+ */
+ownerRouter.patch("/business-tools", async (req, res) => {
+  const parsed = z.object({ enabled: z.boolean() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Choose on or off." });
+    return;
+  }
+  await prisma.workspace.update({ where: { id: req.workspaceId }, data: { businessTools: parsed.data.enabled } });
+  audit(res, `Turned business tools ${parsed.data.enabled ? "on" : "off"}`, req.workspaceId);
+  res.status(204).send();
+});
+
+/**
  * GET /api/workspace/members
  * Who can open this workspace, and the invitations still waiting.
  */

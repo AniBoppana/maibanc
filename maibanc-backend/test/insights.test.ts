@@ -30,6 +30,11 @@ before(async () => {
     await add("2026-02-20", "Grocer", 87.25, "FOOD_AND_DRINK");
     await add("2026-02-21", "Grocer refund", -7.25, "FOOD_AND_DRINK");
     await add("2026-02-25", "Salary", -3000, "INCOME");
+    const contact = await prisma.contact.create({ data: { workspaceId, name: `${label} client` } });
+    const day = new Date("2026-03-01");
+    await prisma.invoice.create({
+      data: { workspaceId, contactId: contact.id, kind: "invoice", number: "1", status: "sent", issueDate: day, dueDate: day, subtotal: 250, discount: 0, tax: 0, total: 250 },
+    });
     await add("2026-03-05", "Grocer", 40, "FOOD_AND_DRINK");
   }
 });
@@ -92,7 +97,8 @@ test("every lookup runs, and none returns another customer's records", { skip },
     assert.ok(!r.is_error, r.content as string);
     assert.doesNotMatch(r.content as string, /Hidden/);
   }
-  assert.match(results.map((r) => r.content).join(), /Mine/);
+  const owed = JSON.parse(results[TOOLS.findIndex((t) => t.name === "get_money_owed")].content as string);
+  assert.deepEqual(owed.owedByClients, { total: 250, count: 1, items: [{ who: "Mine client", label: "1", dueDate: "2026-03-01", balance: 250, daysLate: 19 }] });
 });
 
 test("mistakes are returned to the model, not thrown", { skip }, async () => {

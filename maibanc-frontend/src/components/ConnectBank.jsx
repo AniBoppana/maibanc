@@ -186,7 +186,7 @@ function MoveAccount({ account, onMoved }) {
   return (
     <div className="mt-1 max-w-sm font-body text-[12px] text-charcoal">
       <p className="mb-1.5">
-        Move this account and its transactions to {target.name}? It keeps updating. Bills and savings goals here stop being linked to it.
+        Move this account and its transactions to {target.name}? It keeps updating. Bills, savings goals and matched payments here stop being linked to it.
       </p>
       <div className="flex gap-3">
         <button onClick={() => move.mutate()} disabled={move.isPending} className="font-semibold text-green hover:underline">
