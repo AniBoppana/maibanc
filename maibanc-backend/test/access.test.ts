@@ -273,7 +273,7 @@ async function everything() {
     SELECT tablename::text AS name FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'BalanceSnapshot')`;
   const rows: Record<string, string> = {};
   for (const { name } of tables) {
-    const [r] = await prisma.$queryRawUnsafe<{ data: string }[]>(`SELECT coalesce(json_agg(t ORDER BY t.id), '[]')::text AS data FROM "${name}" t`);
+    const [r] = await prisma.$queryRawUnsafe<{ data: string }[]>(`SELECT coalesce(json_agg(t ORDER BY t::text), '[]')::text AS data FROM "${name}" t`);
     rows[name] = r.data;
   }
   return rows;
