@@ -1,6 +1,7 @@
 import "dotenv/config";
 import { prisma } from "../db/client";
 import { decrypt } from "../services/encryption";
+import { isOtherEnvironment } from "../services/plaidClient";
 import { syncInvestmentsForItem } from "../services/investmentsSync";
 import { takeDailySnapshot } from "../services/netWorthService";
 import { syncTransactionsForItem } from "../services/transactionSync";
@@ -23,8 +24,11 @@ export async function runDaily(): Promise<number> {
 
   const items = await prisma.plaidItem.findMany({ where: { status: "active" } });
   for (const item of items) {
-    await attempt(`Transactions for item ${item.id}`, () => syncTransactionsForItem(item.id, decrypt(item.accessToken)));
-    await attempt(`Investments for item ${item.id}`, () => syncInvestmentsForItem(item.id, decrypt(item.accessToken)));
+    let token = "";
+    await attempt(`Access to item ${item.id}`, async () => (token = decrypt(item.accessToken)));
+    if (!token || isOtherEnvironment(token)) continue;
+    await attempt(`Transactions for item ${item.id}`, () => syncTransactionsForItem(item.id, token));
+    await attempt(`Investments for item ${item.id}`, () => syncInvestmentsForItem(item.id, token));
   }
   const users = await prisma.user.findMany({ select: { id: true } });
   for (const user of users) await attempt(`Snapshot for user ${user.id}`, () => takeDailySnapshot(user.id));

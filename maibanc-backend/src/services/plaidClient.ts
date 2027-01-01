@@ -21,3 +21,9 @@ const configuration = new Configuration({
 });
 
 export const plaidClient = new PlaidApi(configuration);
+
+/** Plaid tokens name their environment. One from another environment (a test bank) can never work in this one. */
+export function isOtherEnvironment(accessToken: string): boolean {
+  const named = /^access-(sandbox|development|production)-/.exec(accessToken)?.[1];
+  return named !== undefined && named !== env;
+}

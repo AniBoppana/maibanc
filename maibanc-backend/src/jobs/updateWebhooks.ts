@@ -1,7 +1,7 @@
 import "dotenv/config";
 import { prisma } from "../db/client";
 import { decrypt } from "../services/encryption";
-import { plaidClient } from "../services/plaidClient";
+import { isOtherEnvironment, plaidClient } from "../services/plaidClient";
 
 /** Run once after the API's address changes: linked banks keep the webhook URL they were created with. */
 export async function updateWebhooks(): Promise<number> {
@@ -11,6 +11,7 @@ export async function updateWebhooks(): Promise<number> {
   const items = await prisma.plaidItem.findMany({ where: { status: { notIn: ["manual", "disconnected"] } } });
   for (const item of items) {
     try {
+      if (isOtherEnvironment(decrypt(item.accessToken))) continue;
       await plaidClient.itemWebhookUpdate({ access_token: decrypt(item.accessToken), webhook });
       console.log(`Updated item ${item.id}`);
     } catch (err: any) {

@@ -35,3 +35,11 @@ test("Plaid errors look the same as on a direct connection", async () => {
     return true;
   });
 });
+
+test("only tokens from another Plaid environment are skipped", async () => {
+  process.env.PLAID_ENV = "sandbox";
+  const { isOtherEnvironment } = await import("../src/services/plaidClient");
+  assert.equal(isOtherEnvironment("access-production-1"), true);
+  assert.equal(isOtherEnvironment("access-sandbox-1"), false);
+  assert.equal(isOtherEnvironment("token"), false);
+});
