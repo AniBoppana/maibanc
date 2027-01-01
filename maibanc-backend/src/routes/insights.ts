@@ -1,33 +1,31 @@
 import { Router } from "express";
-import Groq from "groq-sdk";
 import { z } from "zod";
 import { prisma } from "../db/client";
 import { audit } from "../middleware/audit";
-import {
-  getCategoryAverages,
-  detectRecurring,
-  getBudgetPacing,
-  getBalanceProjection,
-} from "../services/forecastService";
-import { netWorthOf } from "../services/accounts";
+import { dayString, toDay, today } from "../services/dates";
+import { answer } from "../services/insights/agent";
+import { isConfigured } from "../services/insights/claude";
 
 export const insightsRouter = Router();
+
+export const DAILY_QUESTIONS = 50;
 
 const chatSchema = z.object({
   messages: z
     .array(
-      z.object({
-        role: z.enum(["user", "assistant"]),
-        content: z.string().min(1).max(4000),
-      })
+      z.discriminatedUnion("role", [
+        z.object({ role: z.literal("user"), content: z.string().trim().min(1).max(4000) }),
+        z.object({ role: z.literal("assistant"), content: z.string().trim().min(1).max(20_000) }),
+      ])
     )
     .min(1)
-    .max(40),
+    .max(40)
+    .refine((m) => m[0]?.role === "user" && m.at(-1)?.role === "user", "A conversation starts and ends with a question."),
 });
 
 const SUGGESTED_PROMPTS = [
   "How much did I spend on food last month?",
-  "Am I on track for retirement?",
+  "What bills are due soon?",
   "Where can I cut spending?",
   "What's my biggest recurring charge?",
 ];
@@ -36,14 +34,23 @@ insightsRouter.get("/prompts", (_req, res) => {
   res.json({ prompts: SUGGESTED_PROMPTS });
 });
 
+/** Counts a question towards today's limit. The server's day is used, as the browser's can be changed. */
+async function countQuestion(userId: string): Promise<number> {
+  const key = { userId, day: toDay(dayString(new Date())) };
+  const usage = await prisma.insightsUsage.upsert({
+    where: { userId_day: key },
+    create: { ...key, questions: 1 },
+    update: { questions: { increment: 1 } },
+  });
+  return usage.questions;
+}
+
 /**
- * POST /api/insights/chat
+ * POST /api/insights/chat?today=YYYY-MM-DD
  * Body: { messages: [{role: 'user'|'assistant', content: string}, ...] }
- * Assembles the workspace's real accounts/transactions/budgets/forecast as
- * context, then asks Groq (openai/gpt-oss-120b) to answer. The model
- * may emit a fenced ```chart block (JSON: {type, title, data}) alongside
- * its prose when a breakdown question calls for a visual; the frontend
- * renders that block as a chart and strips it from the displayed text.
+ * Claude answers by looking things up in this workspace (services/insights). The
+ * reply is markdown, and may end with a fenced ```chart block (JSON: {type,
+ * title, data}) that the web app draws.
  */
 insightsRouter.post("/chat", async (req, res) => {
   audit(res, null);
@@ -52,82 +59,20 @@ insightsRouter.post("/chat", async (req, res) => {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
-
-  if (!process.env.GROQ_API_KEY) {
-    console.error("GROQ_API_KEY is not set.");
-    res.status(503).json({
-      error: "Insights is unavailable right now. Please try again later.",
-    });
+  if (!isConfigured()) {
+    res.status(503).json({ error: "Insights is unavailable right now. Please try again later." });
+    return;
+  }
+  if ((await countQuestion(req.userId)) > DAILY_QUESTIONS) {
+    res.status(429).json({ error: `You have asked ${DAILY_QUESTIONS} questions today, which is the daily limit. Please come back tomorrow.` });
     return;
   }
 
-  const { workspaceId } = req;
-
-  const [accounts, recentTransactions, budgets, categoryAverages, recurring, budgetPacing, balanceProjection] =
-    await Promise.all([
-      prisma.account.findMany({ where: { workspaceId } }),
-      prisma.transaction.findMany({
-        where: { account: { workspaceId }, date: { gte: new Date(Date.now() - 60 * 86_400_000) } },
-        orderBy: { date: "desc" },
-        take: 150,
-        select: { name: true, amount: true, date: true, category: true, userCategory: true },
-      }),
-      prisma.budget.findMany({ where: { workspaceId } }),
-      getCategoryAverages(workspaceId),
-      detectRecurring(workspaceId),
-      getBudgetPacing(workspaceId),
-      getBalanceProjection(workspaceId),
-    ]);
-
-  const context = {
-    ...netWorthOf(accounts),
-    accounts: accounts.map((a: any) => ({
-      name: a.name,
-      type: a.type,
-      subtype: a.subtype,
-      balance: a.currentBalance,
-    })),
-    budgets: budgets.map((b: any) => ({ category: b.category, monthlyAmount: b.amount })),
-    budgetPacing,
-    categoryAveragesLast3Months: categoryAverages,
-    recurringCharges: recurring,
-    balanceProjection,
-    recentTransactionsLast60Days: recentTransactions.map((t: any) => ({
-      name: t.name,
-      amount: t.amount,
-      date: t.date.toISOString().slice(0, 10),
-      category: t.userCategory ?? t.category,
-    })),
-  };
-
-  const systemPrompt = `You are Maibanc's financial insights assistant. Answer the user's questions about their own personal finances using ONLY the real data provided below as JSON — never invent numbers, accounts, or transactions that aren't in it. If the data doesn't answer the question, say so plainly rather than guessing.
-
-Be concise and direct, like a sharp financial advisor, not a chatbot padded with caveats. Use real dollar figures from the data.
-
-Plaid sign convention in the data: a positive transaction amount is money OUT (spending), negative is money IN (income/credit).
-
-When the answer is naturally a breakdown across categories or a comparison of a few numbers (e.g. "spending by category", "budget vs actual"), append ONE fenced code block labeled \`chart\` containing strict JSON in this exact shape, after your prose answer:
-\`\`\`chart
-{"type":"pie"|"bar","title":"short title","data":[{"label":"...","value":123.45}]}
-\`\`\`
-Only include the chart block when a visual genuinely helps; most answers need no chart at all.
-
-USER'S REAL FINANCIAL DATA:
-${JSON.stringify(context)}`;
-
   try {
-    const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
-    const completion = await groq.chat.completions.create({
-      model: "openai/gpt-oss-120b",
-      messages: [{ role: "system", content: systemPrompt }, ...parsed.data.messages],
-      temperature: 0.4,
-      max_tokens: 1024,
-    });
-
-    const reply = completion.choices[0]?.message?.content ?? "";
-    res.json({ reply });
-  } catch (err: any) {
-    console.error("Groq insights error:", err?.response?.data ?? err);
+    const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: req.workspaceId }, select: { id: true, name: true } });
+    res.json({ reply: await answer(workspace, parsed.data.messages, today(req)) });
+  } catch (err) {
+    console.error("Insights failed:", err);
     res.status(502).json({ error: "Insights could not answer just now. Please try again in a moment." });
   }
 });

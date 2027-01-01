@@ -16,6 +16,7 @@ Parameters:
     Description: Turn on once the database is migrated and the API is live.
   AccountBudgetUsd: { Type: Number, Default: 20, Description: Email when this AWS account is heading past this in a month. }
   ShutoffUsd: { Type: Number, Default: 1, Description: Turn the site off when costs other than the database pass this in a month. }
+  AiShutoffUsd: { Type: Number, Default: 5, Description: Turn Insights off when its AI costs pass this in a month. The rest of the site stays on. }
   GitHubRepo:
     Type: String
     Default: AniBoppana@64718589/maibanc@1343392285
@@ -104,7 +105,15 @@ Resources:
             Statement:
               - { Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt Logs.Arn }
               - { Effect: Allow, Action: ssm:GetParametersByPath, Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/maibanc" }
-              - { Effect: Allow, Action: lambda:InvokeFunction, Resource: !GetAtt PlaidRelay.Arn }
+              - { Effect: Allow, Action: lambda:InvokeFunction, Resource: [!GetAtt PlaidRelay.Arn, !GetAtt AiRelay.Arn] }
+              # Only the model Insights uses, from any of the three regions its US address may pick.
+              - Effect: Allow
+                Action: bedrock:InvokeModel
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:bedrock:${AWS::Region}:${AWS::AccountId}:inference-profile/us.anthropic.claude-haiku-5-5"
+                  - !Sub "arn:${AWS::Partition}:bedrock:us-east-1::foundation-model/anthropic.claude-haiku-5-5"
+                  - !Sub "arn:${AWS::Partition}:bedrock:us-east-2::foundation-model/anthropic.claude-haiku-5-5"
+                  - !Sub "arn:${AWS::Partition}:bedrock:us-west-2::foundation-model/anthropic.claude-haiku-5-5"
   JobsRole:
     Type: AWS::IAM::Role
     Properties:
@@ -141,6 +150,8 @@ Resources:
           PARAMETER_PATH: /maibanc
           DB_HOST: !GetAtt Database.Endpoint.Address
           PLAID_RELAY_FUNCTION: !Ref PlaidRelay
+          AI_RELAY_FUNCTION: !Ref AiRelay
+          BEDROCK_REGION: !Ref AWS::Region
           ALLOWED_ORIGINS: !Sub "https://www.${Domain}"
           PLAID_ENV: !Ref PlaidEnv
           PLAID_CLIENT_NAME: Maibanc
@@ -211,6 +222,34 @@ Resources:
             const url = new URL(process.env.PLAID_HOST);
             url.pathname = path; // never changes the host
             const kept = Object.entries(headers).filter(([k, v]) => v != null && !SKIP.includes(k.toLowerCase()));
+            const res = await fetch(url, { method: "POST", headers: Object.fromEntries(kept), body, redirect: "error" });
+            return {
+              status: res.status,
+              headers: { "content-type": res.headers.get("content-type") ?? "" },
+              body: Buffer.from(await res.arrayBuffer()).toString("base64"),
+            };
+          };
+  # The same for Claude on Bedrock. The API signs each call with its own role; this only passes it on.
+  AiRelay:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: maibanc-ai-relay
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !GetAtt RelayRole.Arn
+      MemorySize: 256
+      Timeout: 60
+      ReservedConcurrentExecutions: 10
+      LoggingConfig: { LogGroup: !Ref Logs }
+      Environment: { Variables: { AI_HOST: !Sub "https://bedrock-runtime.${AWS::Region}.amazonaws.com" } }
+      Code:
+        ZipFile: |
+          const SKIP = ["host", "content-length", "connection", "accept-encoding"];
+          exports.handler = async ({ path, headers, body }) => {
+            const url = new URL(process.env.AI_HOST);
+            url.pathname = path; // never changes the host
+            const kept = Object.entries(headers).filter(([k]) => !SKIP.includes(k.toLowerCase()));
             const res = await fetch(url, { method: "POST", headers: Object.fromEntries(kept), body, redirect: "error" });
             return {
               status: res.status,
@@ -394,16 +433,22 @@ Resources:
     Type: AWS::SNS::Topic
     Properties:
       Subscription: [{ Protocol: email, Endpoint: !Ref AlertEmail }, { Protocol: lambda, Endpoint: !GetAtt ShutoffFunction.Arn }]
+  # The same for Insights alone: AI costs turn off the AI, not the site.
+  AiShutoff:
+    Type: AWS::SNS::Topic
+    Properties:
+      TopicName: maibanc-ai-shutoff
+      Subscription: [{ Protocol: email, Endpoint: !Ref AlertEmail }, { Protocol: lambda, Endpoint: !GetAtt ShutoffFunction.Arn }]
   ShutoffPolicy:
     Type: AWS::SNS::TopicPolicy
     Properties:
-      Topics: [!Ref Shutoff]
+      Topics: [!Ref Shutoff, !Ref AiShutoff]
       PolicyDocument:
         Statement:
           - Effect: Allow
             Principal: { Service: [cloudwatch.amazonaws.com, budgets.amazonaws.com] }
             Action: sns:Publish
-            Resource: !Ref Shutoff
+            Resource: [!Ref Shutoff, !Ref AiShutoff]
             Condition: { StringEquals: { "AWS:SourceAccount": !Ref "AWS::AccountId" } }
   ShutoffRole:
     Type: AWS::IAM::Role
@@ -415,7 +460,7 @@ Resources:
           PolicyDocument:
             Statement:
               - { Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt Logs.Arn }
-              - { Effect: Allow, Action: lambda:PutFunctionConcurrency, Resource: [!GetAtt Api.Arn, !GetAtt Jobs.Arn] }
+              - { Effect: Allow, Action: lambda:PutFunctionConcurrency, Resource: [!GetAtt Api.Arn, !GetAtt Jobs.Arn, !GetAtt AiRelay.Arn] }
               - Effect: Allow
                 Action: [cloudfront:GetDistributionConfig, cloudfront:UpdateDistribution]
                 Resource:
@@ -435,12 +480,16 @@ Resources:
         Variables:
           FUNCTIONS: !Sub "${Api},${Jobs}"
           DISTRIBUTIONS: !Sub "${WebDistribution},${ApiDistribution}"
+          AI_FUNCTION: !Ref AiRelay
       Code:
         ZipFile: |
           import boto3, os
 
           def handler(event, context):
               print("Shutting down:", event)
+              if event["Records"][0]["Sns"]["TopicArn"].endswith(":maibanc-ai-shutoff"):
+                  boto3.client("lambda").put_function_concurrency(FunctionName=os.environ["AI_FUNCTION"], ReservedConcurrentExecutions=0)
+                  return
               for name in os.environ["FUNCTIONS"].split(","):
                   boto3.client("lambda").put_function_concurrency(FunctionName=name, ReservedConcurrentExecutions=0)
               cloudfront = boto3.client("cloudfront")
@@ -453,6 +502,23 @@ Resources:
   ShutoffAccess:
     Type: AWS::Lambda::Permission
     Properties: { FunctionName: !Ref ShutoffFunction, Action: "lambda:InvokeFunction", Principal: sns.amazonaws.com, SourceArn: !Ref Shutoff }
+  AiShutoffAccess:
+    Type: AWS::Lambda::Permission
+    Properties: { FunctionName: !Ref ShutoffFunction, Action: "lambda:InvokeFunction", Principal: sns.amazonaws.com, SourceArn: !Ref AiShutoff }
+  TooMuchAi:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Over 1,000 calls to the AI model in an hour. Insights has been turned off to avoid charges; the rest of Maibanc is still on.
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions: [{ Name: FunctionName, Value: !Ref AiRelay }]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 1000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref AiShutoff]
   TooManyRequests:
     Type: AWS::CloudWatch::Alarm
     Properties:
@@ -495,6 +561,19 @@ Resources:
       NotificationsWithSubscribers:
         - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100 }
           Subscribers: [{ SubscriptionType: SNS, Address: !Ref Shutoff }]
+  AiBudget:
+    Type: AWS::Budgets::Budget
+    DependsOn: ShutoffPolicy
+    Properties:
+      Budget:
+        BudgetName: maibanc-ai-shutoff
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref AiShutoffUsd, Unit: USD }
+        CostFilters: { BillingEntity: [AWS Marketplace] } # how AWS bills Claude; nothing else here uses it
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref AiShutoff }]
 
   # Lets the main branch's GitHub workflow deploy, without stored AWS keys.
   GitHubOidc:

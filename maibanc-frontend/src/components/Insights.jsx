@@ -18,13 +18,15 @@ const MARKDOWN_COMPONENTS = {
   code: ({ node, ...props }) => (
     <code className="rounded bg-cream px-1 py-0.5 font-mono text-[12px]" {...props} />
   ),
-  a: ({ node, ...props }) => <a className="underline" target="_blank" rel="noreferrer" {...props} />,
 };
+// Answers quote names from banks and imported files, so they never load pictures or open links.
+const LEFT_OUT = ['img', 'a'];
+const HISTORY = 21; // messages sent with a question: the last ten exchanges and the question itself
 
 function AssistantText({ text }) {
   return (
     <div className="text-[13.5px] leading-[1.6]">
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS}>
+      <ReactMarkdown remarkPlugins={[remarkGfm]} components={MARKDOWN_COMPONENTS} disallowedElements={LEFT_OUT} unwrapDisallowed>
         {text}
       </ReactMarkdown>
     </div>
@@ -33,7 +35,7 @@ function AssistantText({ text }) {
 
 const SUGGESTED_PROMPTS = [
   'How much did I spend on food last month?',
-  'Am I on track for retirement?',
+  'What bills are due soon?',
   'Where can I cut spending?',
   "What's my biggest recurring charge?",
 ];
@@ -106,7 +108,7 @@ export default function Insights() {
     setInput('');
     setSending(true);
     try {
-      const res = await api.post('/api/insights/chat', { messages: nextMessages });
+      const res = await api.post('/api/insights/chat', { messages: nextMessages.slice(-HISTORY) });
       setMessages([...nextMessages, { role: 'assistant', content: res.data.reply }]);
     } catch (err) {
       setError(err.response?.data?.error ?? 'Insights could not answer just now. Please try again in a moment.');
@@ -161,7 +163,7 @@ export default function Insights() {
         })}
         {sending && (
           <div className="flex justify-start">
-            <div className="mc-chat-bubble-assistant text-charcoal-soft">Thinking…</div>
+            <div className="mc-chat-bubble-assistant text-charcoal-soft">Looking through your records…</div>
           </div>
         )}
         {error && (

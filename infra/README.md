@@ -6,7 +6,7 @@ One CloudFormation stack in `us-west-2`: the web app on S3 and CloudFront, the A
 
 1. **Certificate.** In Certificate Manager in **`us-east-1`**, request one for `maibanc.app` and `*.maibanc.app`, and add the record it shows to the domain's DNS. Keep that record: renewals use it.
 
-2. **Settings.** In Systems Manager → Parameter Store (`us-west-2`), add these as Standard, SecureString, each under `/maibanc/`: `DATABASE_PASSWORD` (a new one, letters and digits only), `ENCRYPTION_KEY` (must be the existing value), `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, and optionally `GROQ_API_KEY` and `ALPHA_VANTAGE_API_KEY`.
+2. **Settings.** In Systems Manager → Parameter Store (`us-west-2`), add these as Standard, SecureString, each under `/maibanc/`: `DATABASE_PASSWORD` (a new one, letters and digits only), `ENCRYPTION_KEY` (must be the existing value), `CLERK_SECRET_KEY`, `CLERK_PUBLISHABLE_KEY`, `PLAID_CLIENT_ID`, `PLAID_SECRET`, and optionally `ALPHA_VANTAGE_API_KEY`. Insights uses Claude on Amazon Bedrock and needs no key, but a new AWS account may have to ask AWS Support to enable Bedrock.
 
 3. **Create the stack**, then confirm the two alert emails.
    ```bash
@@ -46,6 +46,12 @@ aws lambda put-function-concurrency --region us-west-2 --function-name maibanc-j
 ```
 
 Then enable both distributions in the CloudFront console.
+
+Insights has its own limit, which turns off only Insights: over 1,000 AI calls in an hour, or more than $5 a month. Each person can also ask 50 questions a day. To turn it back on:
+
+```bash
+aws lambda put-function-concurrency --region us-west-2 --function-name maibanc-ai-relay --reserved-concurrent-executions 10
+```
 
 ## Restoring
 

@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Configuration, PlaidApi } from "plaid";
-import { plaidRelay, type RelayReply } from "../src/services/plaidRelay";
+import { plaidRelay } from "../src/services/plaidRelay";
+import type { RelayReply } from "../src/services/relay";
 
 const calls: { name: string; payload: any }[] = [];
 const client = (reply: { status: number; json: unknown }) =>

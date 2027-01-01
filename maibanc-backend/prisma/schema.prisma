@@ -22,6 +22,7 @@ model User {
   personalWorkspace Workspace?
   memberships       Membership[]
   auditEntries      AuditEntry[]
+  insightsUsage     InsightsUsage[]
 }
 
 // A separate set of books. Everyone has one Personal workspace, created with
@@ -395,4 +396,15 @@ model DebtTerms {
   firstPaymentDate DateTime? @db.Date
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+// How many Insights questions someone asked on a day (UTC), for the daily limit.
+model InsightsUsage {
+  userId    String
+  day       DateTime @db.Date
+  questions Int
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([userId, day])
 }
