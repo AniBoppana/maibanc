@@ -94,6 +94,15 @@ Days are stored as midnight UTC. Requests that depend on the current day take `?
 | GET | /api/debts/:id/schedule | Loan schedule and what is left (`?extra=`) |
 | GET, POST | /api/contacts | List or add clients and vendors |
 | PATCH, DELETE | /api/contacts/:id | Change, archive or delete one |
+| GET, POST | /api/invoices | List invoices or estimates (`?kind=estimate`), draft one |
+| GET, PUT | /api/invoices/settings | What every invoice carries, the numbering and the usual terms |
+| GET, PUT, DELETE | /api/invoices/:id | One invoice, with its lines and payments |
+| POST | /api/invoices/:id/status | Mark as sent, void, accepted and so on |
+| POST | /api/invoices/:id/convert | Make an estimate into an invoice |
+| GET | /api/invoices/:id/matches | Bank transactions that could be its payment |
+| POST | /api/invoices/:id/payments | Record a payment, matched to a transaction or not |
+| PATCH, DELETE | /api/invoices/:id/payments/:paymentId | Match or remove a payment |
+| PUT, DELETE | /api/invoices/:id/repeat | Draft a copy on a schedule (made by the daily job) |
 | GET | /api/forecast | All forecast data in one response |
 
 ## Testing with Plaid sandbox

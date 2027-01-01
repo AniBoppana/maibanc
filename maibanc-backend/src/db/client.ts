@@ -56,6 +56,25 @@ function createClient() {
         minimumPayment: { needs: { minimumPayment: true }, compute: (r) => num(r.minimumPayment) },
         originalAmount: { needs: { originalAmount: true }, compute: (r) => num(r.originalAmount) },
       },
+      businessSettings: {
+        taxRate: { needs: { taxRate: true }, compute: (r) => num(r.taxRate) },
+      },
+      invoice: {
+        taxRate: { needs: { taxRate: true }, compute: (r) => num(r.taxRate) },
+        discountValue: { needs: { discountValue: true }, compute: (r) => num(r.discountValue) },
+        subtotal: { needs: { subtotal: true }, compute: (r) => num(r.subtotal) },
+        discount: { needs: { discount: true }, compute: (r) => num(r.discount) },
+        tax: { needs: { tax: true }, compute: (r) => num(r.tax) },
+        total: { needs: { total: true }, compute: (r) => num(r.total) },
+      },
+      invoiceLine: {
+        quantity: { needs: { quantity: true }, compute: (r) => num(r.quantity) },
+        unitPrice: { needs: { unitPrice: true }, compute: (r) => num(r.unitPrice) },
+        amount: { needs: { amount: true }, compute: (r) => num(r.amount) },
+      },
+      invoicePayment: {
+        amount: { needs: { amount: true }, compute: (r) => num(r.amount) },
+      },
     },
   });
 }

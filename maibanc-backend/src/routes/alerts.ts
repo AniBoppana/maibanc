@@ -3,6 +3,7 @@ import { prisma } from "../db/client";
 import { addDays, dayString, today } from "../services/dates";
 import { getBudgetPacing } from "../services/forecastService";
 import { billStatus } from "../services/bills";
+import { invoiceStatus, paidSoFar } from "../services/invoices";
 import { getEffectiveCategoryAmounts } from "../services/effectiveCategories";
 
 export const alertsRouter = Router();
@@ -22,7 +23,7 @@ function readableCategory(category: string): string {
 /**
  * GET /api/alerts
  * Computes alerts on the fly from live data rather than storing them —
- * bills due, low balances, budgets tracking over, and single transactions that are
+ * bills due, invoices to send or chase, low balances, budgets tracking over, and single transactions that are
  * unusually large for their category. In-app only: no email/push, so this
  * is cheap to recompute per request instead of needing a schedule + queue.
  */
@@ -46,6 +47,20 @@ alertsRouter.get("/", async (req, res) => {
           ? `${b.name} of $${b.amount.toFixed(2)} was due on ${when}.`
           : `${b.name} of $${b.amount.toFixed(2)} is due ${due === dayString(day) ? "today" : `on ${when}`}.`,
     });
+  }
+
+  const invoices = await prisma.invoice.findMany({
+    where: { workspaceId, kind: "invoice", OR: [{ status: "sent", dueDate: { lt: day } }, { status: "draft", automatic: true }] },
+    include: { contact: { select: { name: true } }, payments: true },
+    orderBy: { dueDate: "asc" },
+  });
+  for (const i of invoices) {
+    if (i.status === "draft") {
+      alerts.push({ id: `invoice-draft-${i.id}`, severity: "warning", message: `Invoice ${i.number} for ${i.contact.name} repeats and is ready to check and send.` });
+    } else if (invoiceStatus(i, day) === "overdue") {
+      const owed = (i.total - paidSoFar(i)).toFixed(2);
+      alerts.push({ id: `invoice-${i.id}-${dayString(i.dueDate)}`, severity: "warning", message: `${i.contact.name} still owes $${owed} on invoice ${i.number}, which is overdue.` });
+    }
   }
 
   const accounts = await prisma.account.findMany({

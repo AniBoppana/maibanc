@@ -74,11 +74,15 @@ contactsRouter.patch("/:id", async (req, res) => {
   res.json({ contact: { id: updated.id, name: updated.name } });
 });
 
-/** DELETE /api/contacts/:id */
+/** DELETE /api/contacts/:id — one that nothing refers to. */
 contactsRouter.delete("/:id", async (req, res) => {
   const contact = await findOwn(req);
   if (!contact) {
     res.status(404).json({ error: "Contact not found." });
+    return;
+  }
+  if (await prisma.invoice.count({ where: { contactId: contact.id } })) {
+    res.status(409).json({ error: `${contact.name} has invoices or estimates. Archive them instead, which keeps the history.` });
     return;
   }
   await prisma.contact.delete({ where: { id: contact.id } });

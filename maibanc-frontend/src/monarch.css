@@ -281,3 +281,59 @@
   font-size: 13.5px;
   line-height: 1.6;
 }
+
+/* ---- Invoices on paper ---- */
+
+.mc-lines th {
+  font-size: 11.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: var(--color-charcoal-soft);
+}
+
+.mc-lines th,
+.mc-lines td {
+  padding: 10px 0 10px 12px;
+  border-bottom: 1px solid var(--color-line);
+  vertical-align: top;
+}
+
+.mc-lines th:first-child,
+.mc-lines td:first-child {
+  padding-left: 0;
+}
+
+@media print {
+  .mc-sidebar,
+  .mc-topbar,
+  .no-print {
+    display: none !important;
+  }
+
+  .mc-shell,
+  body {
+    background: #ffffff;
+  }
+
+  .mc-shell main {
+    overflow: visible;
+  }
+
+  .mc-shell main > .p-10 {
+    padding: 0;
+  }
+
+  .mc-card {
+    border: none;
+    box-shadow: none;
+  }
+
+  .mc-paper {
+    padding: 0;
+  }
+
+  .mc-lines tr {
+    break-inside: avoid;
+  }
+}

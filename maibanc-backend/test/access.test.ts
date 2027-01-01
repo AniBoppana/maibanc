@@ -22,6 +22,10 @@ const csv = () => {
   return form;
 };
 
+const invoice = (contactId: string) => ({
+  contactId, issueDate: day, dueDate: day, lines: [{ description: "Work", quantity: 1, unitPrice: 20 }],
+});
+
 const ROUTES: Record<string, Case> = {
   "PATCH /api/workspace": { body: () => ({ name: "New name" }), ownerOnly: true },
   "PATCH /api/workspace/business-tools": { body: () => ({ enabled: false }), ownerOnly: true, status: 204 },
@@ -124,7 +128,23 @@ const ROUTES: Record<string, Case> = {
   "GET /api/contacts": {},
   "POST /api/contacts": { body: () => ({ name: "Acme" }), status: 201 },
   "PATCH /api/contacts/:id": { path: (i) => `/api/contacts/${i.contact}`, body: () => ({ archived: true }) },
-  "DELETE /api/contacts/:id": { path: (i) => `/api/contacts/${i.contact}`, status: 204 },
+  "DELETE /api/contacts/:id": { path: (i) => `/api/contacts/${i.spare}`, status: 204 },
+
+  "GET /api/invoices": {},
+  "POST /api/invoices": { body: (i) => invoice(i.contact), status: 201 },
+  "GET /api/invoices/settings": {},
+  "PUT /api/invoices/settings": { body: () => ({ dueDays: 14 }) },
+  "GET /api/invoices/:id": { path: (i) => `/api/invoices/${i.invoice}` },
+  "PUT /api/invoices/:id": { path: (i) => `/api/invoices/${i.invoice}`, body: (i) => invoice(i.contact) },
+  "DELETE /api/invoices/:id": { path: (i) => `/api/invoices/${i.estimate}`, status: 204 },
+  "POST /api/invoices/:id/status": { path: (i) => `/api/invoices/${i.estimate}/status`, body: () => ({ status: "declined" }), status: 204 },
+  "POST /api/invoices/:id/convert": { path: (i) => `/api/invoices/${i.estimate}/convert`, status: 201 },
+  "GET /api/invoices/:id/matches": { path: (i) => `/api/invoices/${i.invoice}/matches` },
+  "POST /api/invoices/:id/payments": { path: (i) => `/api/invoices/${i.invoice}/payments`, body: (i) => ({ transactionId: i.deposit }), status: 201 },
+  "PATCH /api/invoices/:id/payments/:paymentId": { path: (i) => `/api/invoices/${i.invoice}/payments/${i.payment}`, body: (i) => ({ transactionId: i.deposit }), status: 204 },
+  "DELETE /api/invoices/:id/payments/:paymentId": { path: (i) => `/api/invoices/${i.invoice}/payments/${i.payment}`, status: 204 },
+  "PUT /api/invoices/:id/repeat": { path: (i) => `/api/invoices/${i.invoice}/repeat`, body: () => ({ frequency: "monthly", nextDate: day }), status: 204 },
+  "DELETE /api/invoices/:id/repeat": { path: (i) => `/api/invoices/${i.invoice}/repeat`, status: 204 },
 };
 // These work for anyone signed in, so they are tested one by one below.
 const PERSONAL = ["GET /api/workspaces", "POST /api/workspaces", "POST /api/invitations/lookup", "POST /api/invitations/accept"];
@@ -199,12 +219,25 @@ async function seed() {
     },
   });
   const contact = await prisma.contact.create({ data: { ...scoped, name: "secret client", notes: "secret note" } });
+  const spare = await prisma.contact.create({ data: { ...scoped, name: "secret vendor", isVendor: true } });
+  const deposit = await prisma.transaction.create({
+    data: { accountId: account.id, plaidTransactionId: `deposit${n}`, amount: -5, date: new Date(day), name: "secret deposit" },
+  });
+  const document = (kind: string) => ({
+    ...scoped, kind, contactId: contact.id, number: `secret ${kind} ${n}`, status: "sent", issueDate: new Date(day), dueDate: new Date(day),
+    subtotal: 20, discount: 0, tax: 0, total: 20, lines: { create: { position: 0, description: "secret work", quantity: 1, unitPrice: 20, amount: 20 } },
+  });
+  const sent = await prisma.invoice.create({
+    data: { ...document("invoice"), payments: { create: { paidOn: new Date(day), amount: 5 } }, repeat: { create: { frequency: "monthly", firstDate: new Date(day), nextDate: new Date(day) } } },
+    include: { payments: true },
+  });
+  const estimate = await prisma.invoice.create({ data: document("estimate") });
   await prisma.debtTerms.create({ data: { accountId: card.id, annualRate: 10, minimumPayment: 20 } });
   return {
     people, personal, workspace, outsiderWorkspace, member: memberIds.bookkeeper, item: item.id, account: account.id, card: card.id,
     transaction: transaction.id, budget: budget.id, rule: rule.id, goal: goal.id, group: group.id, invitation: invitation.id,
     cash: cash.id, cashTransaction: cashTransaction.id, reconciliation: reconciliation.id, bill: bill.id,
-    contact: contact.id,
+    contact: contact.id, spare: spare.id, deposit: deposit.id, invoice: sent.id, payment: sent.payments[0].id, estimate: estimate.id,
   };
 }
 
@@ -305,7 +338,8 @@ test("a customer cannot read or change another customer's data on any route", { 
         prisma.plaidItem.findMany({ where, include: { accounts: { include: { transactions: { include: { splits: true } }, holdings: true, reconciliations: true, debtTerms: true } } } }),
         prisma.budget.findMany({ where }), prisma.categoryRule.findMany({ where }), prisma.savingsGoal.findMany({ where }), prisma.groupedCategory.findMany({ where }),
         prisma.bill.findMany({ where, include: { payments: true } }),
-        prisma.contact.findMany({ where }),
+        prisma.contact.findMany({ where }), prisma.businessSettings.findMany({ where }),
+        prisma.invoice.findMany({ where, include: { lines: true, payments: true, repeat: true } }),
       ])
     );
   };

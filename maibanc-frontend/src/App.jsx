@@ -18,6 +18,7 @@ import ConnectBank from './components/ConnectBank';
 import SidebarAccounts from './components/SidebarAccounts';
 import Workspace from './components/Workspace';
 import Contacts from './components/Contacts';
+import Invoices from './components/Invoices';
 import InviteBanner from './components/InviteBanner';
 import api, { describeError, setClerkTokenGetter } from './api';
 import { getWorkspaceId, ROLE_LABELS, setWorkspaceId, useWorkspace, WorkspaceContext } from './workspace';
@@ -38,6 +39,7 @@ import {
   IconCheck,
   IconTrendDown,
   IconContact,
+  IconInvoice,
   IconMenu,
 } from './Icons';
 import './App.css';
@@ -71,6 +73,7 @@ const PAGES = [
   { id: 'business', label: 'Business P&L', icon: IconBriefcase, component: BusinessPnL },
   { id: 'insights', label: 'Insights', icon: IconSpark, component: Insights },
   // Only where business tools are on (Workspace page).
+  { id: 'invoices', label: 'Invoices & Estimates', icon: IconInvoice, component: Invoices, business: true },
   { id: 'contacts', label: 'Clients & Vendors', icon: IconContact, component: Contacts, business: true },
   { id: 'connect', label: 'Connect Bank', icon: IconBank, component: ConnectBank },
   { id: 'workspace', label: 'Workspace', icon: IconPeople, component: Workspace },

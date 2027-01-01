@@ -23,6 +23,7 @@ import { groupsRouter } from "./routes/groups";
 import { reportsRouter } from "./routes/reports";
 import { billsRouter } from "./routes/bills";
 import { contactsRouter } from "./routes/contacts";
+import { invoicesRouter } from "./routes/invoices";
 import { debtsRouter } from "./routes/debts";
 import { reconciliationsRouter } from "./routes/reconciliations";
 import { COMMIT_PATH, importsRouter } from "./routes/imports";
@@ -101,6 +102,7 @@ export const workspaceRoutes: [string, Router][] = [
   ["/api/bills", billsRouter],
   ["/api/debts", debtsRouter],
   ["/api/contacts", contactsRouter],
+  ["/api/invoices", invoicesRouter],
 ];
 for (const [path, router] of workspaceRoutes) app.use(path, router);
 

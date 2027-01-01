@@ -185,3 +185,14 @@ export function IconMenu({ className }) {
     </svg>
   );
 }
+
+export function IconInvoice({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M6 3.5h8.5L18.5 7.5v13h-12.5z" />
+      <polyline points="14.5,3.5 14.5,7.5 18.5,7.5" />
+      <line x1="9" y1="12" x2="15.5" y2="12" />
+      <line x1="9" y1="15.5" x2="13" y2="15.5" />
+    </svg>
+  );
+}
