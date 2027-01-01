@@ -158,7 +158,7 @@ function Statement({ id, onClose }) {
           ['Still to Explain', left / 100, left === 0 ? 'text-green' : 'text-negative'],
         ].map(([label, value, tone = 'text-charcoal']) => (
           <div key={label}>
-            <div className="font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">{label}</div>
+            <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">{label}</div>
             <div className={`mc-tnum mt-1 font-display text-[19px] font-bold ${tone}`}>{formatMoney(value)}</div>
           </div>
         ))}
@@ -254,7 +254,7 @@ export default function Reconcile() {
   });
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <h1 className="mb-1 font-display text-2xl font-bold text-charcoal">Reconcile</h1>
       <p className="mb-6 max-w-lg font-body text-[13.5px] text-charcoal-soft">
         Check an account against its statement, so you know nothing is missing or counted twice.
@@ -283,7 +283,7 @@ export default function Reconcile() {
                     <th>Account</th>
                     <th>Statement</th>
                     <th className="text-right">Closing Balance</th>
-                    <th>Status</th>
+                    <th className="pl-6">Status</th>
                     <th></th>
                   </tr>
                 </thead>
@@ -293,7 +293,7 @@ export default function Reconcile() {
                       <td className="font-body text-[13px] text-charcoal">{s.accountName}</td>
                       <td className="font-body text-[13px] text-charcoal-soft">{formatDay(s.statementDate)}</td>
                       <td className="mc-tnum text-right font-body text-[13px] text-charcoal">{formatMoney(s.closingBalance)}</td>
-                      <td>
+                      <td className="pl-6">
                         {!s.completedAt ? (
                           <span className="mc-chip bg-gold-soft text-charcoal">In progress</span>
                         ) : s.difference === 0 ? (

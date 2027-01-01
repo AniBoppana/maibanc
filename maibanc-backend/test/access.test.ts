@@ -71,6 +71,7 @@ const ROUTES: Record<string, Case> = {
   "DELETE /api/budgets/:id": { path: (i) => `/api/budgets/${i.budget}`, status: 204 },
 
   "GET /api/forecast": {},
+  "GET /api/forecast/calendar": { path: () => "/api/forecast/calendar?from=2026-01-01&to=2026-01-31" },
   "GET /api/investments": {},
   "GET /api/investments/performance": {},
   "GET /api/networth/history": {},

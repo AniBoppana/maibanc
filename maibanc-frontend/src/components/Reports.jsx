@@ -5,7 +5,7 @@ import api from '../api';
 import { Field } from './Form';
 import { useTags } from '../useTags';
 import { TagSelect } from './Tags';
-import { formatCategory } from '../format';
+import { formatCategory, formatMonth } from '../format';
 import { CHART_PALETTE, CHART_LINE, CHART_CHARCOAL_SOFT } from '../chartColors';
 
 function money(n) {
@@ -36,7 +36,7 @@ const PRESETS = [
   { id: 'this-month', label: 'This Month' },
   { id: 'last-month', label: 'Last Month' },
   { id: 'last-90-days', label: 'Last 90 Days' },
-  { id: 'ytd', label: 'YTD' },
+  { id: 'ytd', label: 'Year to Date' },
   { id: 'last-year', label: 'Last Year' },
   { id: 'all-time', label: 'All Time' },
   { id: 'custom', label: 'Custom' },
@@ -72,9 +72,8 @@ function AccountFilter({ accounts, selected, onToggle, onClear }) {
 
   return (
     <div className="relative">
-      <button type="button" onClick={() => setOpen((o) => !o)} className="mc-select flex min-w-[160px] items-center justify-between gap-2">
-        <span>{label}</span>
-        <span className="text-charcoal-soft">{open ? '▴' : '▾'}</span>
+      <button type="button" onClick={() => setOpen((o) => !o)} className="mc-select min-w-[160px] text-left">
+        {label}
       </button>
       {open && (
         <>
@@ -120,15 +119,15 @@ function CashFlowView({ data }) {
     <div className="space-y-6">
       <div className="grid grid-cols-3 gap-4">
         <div className="mc-card p-5">
-          <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">Total Income</div>
+          <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">Total Income</div>
           <div className="mc-tnum mt-1 font-display text-xl font-bold text-green">{money(data.totalIncome)}</div>
         </div>
         <div className="mc-card p-5">
-          <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">Total Expenses</div>
+          <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">Total Expenses</div>
           <div className="mc-tnum mt-1 font-display text-xl font-bold text-negative">{money(data.totalExpenses)}</div>
         </div>
         <div className="mc-card p-5">
-          <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">Net Cash Flow</div>
+          <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">Net Cash Flow</div>
           <div className={`mc-tnum mt-1 font-display text-xl font-bold ${data.netCashFlow >= 0 ? 'text-green' : 'text-negative'}`}>
             {money(data.netCashFlow)}
           </div>
@@ -139,11 +138,11 @@ function CashFlowView({ data }) {
         <ResponsiveContainer width="100%" height={260}>
           <BarChart data={data.monthly}>
             <CartesianGrid stroke={CHART_LINE} vertical={false} />
-            <XAxis dataKey="month" tick={{ fontSize: 11, fill: CHART_CHARCOAL_SOFT }} axisLine={false} tickLine={false} />
-            <YAxis tick={{ fontSize: 11, fill: CHART_CHARCOAL_SOFT }} tickFormatter={(v) => money(v).split('.')[0]} axisLine={false} tickLine={false} />
-            <Tooltip formatter={(v) => money(v)} contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }} />
-            <Bar dataKey="income" name="Income" fill="#00bf63" radius={[4, 4, 0, 0]} isAnimationActive={false} />
-            <Bar dataKey="expenses" name="Expenses" fill="#d2503f" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+            <XAxis dataKey="month" tickFormatter={formatMonth} tick={{ fontSize: 12, fill: CHART_CHARCOAL_SOFT }} axisLine={false} tickLine={false} />
+            <YAxis tick={{ fontSize: 12, fill: CHART_CHARCOAL_SOFT }} tickFormatter={(v) => money(v).split('.')[0]} axisLine={false} tickLine={false} />
+            <Tooltip separator=": " labelFormatter={formatMonth} formatter={(v) => money(v)} contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }} />
+            <Bar dataKey="income" name="Income" maxBarSize={56} fill="#00bf63" radius={[4, 4, 0, 0]} isAnimationActive={false} />
+            <Bar dataKey="expenses" name="Expenses" maxBarSize={56} fill="#d2503f" radius={[4, 4, 0, 0]} isAnimationActive={false} />
           </BarChart>
         </ResponsiveContainer>
       </div>
@@ -205,12 +204,12 @@ function SpendingByCategoryView({ data }) {
               <Cell key={c.category} fill={CHART_PALETTE[i % CHART_PALETTE.length]} />
             ))}
           </Pie>
-          <Tooltip formatter={(v, n) => [money(v), formatCategory(n)]} contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }} />
+          <Tooltip separator=": " formatter={(v, n) => [money(v), formatCategory(n)]} contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }} />
         </PieChart>
       </ResponsiveContainer>
       <div className="mt-3 flex flex-wrap justify-center gap-x-4 gap-y-1.5">
         {data.categories.map((c, i) => (
-          <span key={c.category} className="flex items-center gap-1.5 font-body text-[11.5px] text-charcoal-soft">
+          <span key={c.category} className="flex items-center gap-1.5 font-body text-[12px] text-charcoal-soft">
             <span className="inline-block h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: CHART_PALETTE[i % CHART_PALETTE.length] }} />
             {formatCategory(c.category)} · {c.percent}% · {money(c.amount)}
           </span>
@@ -256,7 +255,7 @@ function BalanceSheetView({ data }) {
         <Section title="Liabilities" rows={data.liabilities} total={data.totalLiabilities} />
       </div>
       <div className="mc-card p-5">
-        <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">Net Worth</div>
+        <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">Net Worth</div>
         <div className={`mc-tnum mt-1 font-display text-xl font-bold ${data.netWorth >= 0 ? 'text-green' : 'text-negative'}`}>
           {money(data.netWorth)}
         </div>
@@ -310,7 +309,7 @@ function EstimatedTaxCard({ estimatedTax }) {
   if (!estimatedTax) return null;
   return (
     <div className="mc-card p-6">
-      <h3 className="mb-4 font-display text-[15px] font-bold text-charcoal">Estimated Tax (annualized)</h3>
+      <h3 className="mb-4 font-display text-[15px] font-bold text-charcoal">Estimated Annual Tax</h3>
       <div className="grid grid-cols-2 gap-4 sm:grid-cols-4">
         {[
           ['Annualized Net Income', estimatedTax.annualNetIncome],
@@ -319,13 +318,13 @@ function EstimatedTaxCard({ estimatedTax }) {
           ['CA State Tax', estimatedTax.stateIncomeTax],
         ].map(([label, value]) => (
           <div key={label}>
-            <div className="font-body text-[10.5px] font-semibold uppercase tracking-wide text-charcoal-soft">{label}</div>
+            <div className="font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">{label}</div>
             <div className="mc-tnum mt-0.5 font-body text-[14px] font-semibold text-charcoal">{money(value)}</div>
           </div>
         ))}
       </div>
       <div className="mt-4 border-t border-line pt-4">
-        <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">Est. Quarterly Payment</div>
+        <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">Est. Quarterly Payment</div>
         <div className="mc-tnum mt-0.5 font-display text-lg font-bold text-charcoal">{money(estimatedTax.quarterlyPayment)}</div>
       </div>
     </div>
@@ -367,15 +366,15 @@ function BusinessPnlView({ data }) {
     <div className="space-y-6">
       <div className="grid grid-cols-3 gap-4">
         <div className="mc-card p-5">
-          <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">Income</div>
+          <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">Income</div>
           <div className="mc-tnum mt-1 font-display text-xl font-bold text-green">{money(data.totalIncome)}</div>
         </div>
         <div className="mc-card p-5">
-          <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">Expenses</div>
+          <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">Expenses</div>
           <div className="mc-tnum mt-1 font-display text-xl font-bold text-negative">{money(data.totalExpenses)}</div>
         </div>
         <div className="mc-card p-5">
-          <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">Net Income</div>
+          <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">Net Income</div>
           <div className={`mc-tnum mt-1 font-display text-xl font-bold ${data.netIncome >= 0 ? 'text-green' : 'text-negative'}`}>
             {money(data.netIncome)}
           </div>
@@ -491,7 +490,7 @@ export default function Reports() {
   };
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <h1 className="mb-1 font-display text-2xl font-bold text-charcoal">Reports</h1>
       <p className="mb-6 font-body text-[13.5px] text-charcoal-soft">
         Cash flow, income &amp; expense, and tax-ready reports — filtered by date range and account.
@@ -513,7 +512,7 @@ export default function Reports() {
 
       <div className="mc-card mb-6 flex flex-wrap items-end gap-4 p-5">
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Date Range
           </span>
           <select value={preset} onChange={(e) => setPreset(e.target.value)} className="mc-select">
@@ -527,17 +526,17 @@ export default function Reports() {
         {preset === 'custom' && (
           <>
             <label className="block">
-              <span className="mb-1.5 block font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">From</span>
+              <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">From</span>
               <input type="date" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} className="mc-input" />
             </label>
             <label className="block">
-              <span className="mb-1.5 block font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">To</span>
+              <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">To</span>
               <input type="date" value={customTo} onChange={(e) => setCustomTo(e.target.value)} className="mc-input" />
             </label>
           </>
         )}
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">Accounts</span>
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">Accounts</span>
           <AccountFilter
             accounts={accountsData?.accounts ?? []}
             selected={selectedAccountIds}

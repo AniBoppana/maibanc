@@ -45,4 +45,4 @@ export const categoryName = (category: string) =>
   /^[A-Z0-9_]+$/.test(category) ? category[0] + category.slice(1).toLowerCase().replace(/_/g, " ") : category;
 
 /** An amount, as summaries show it. */
-export const dollars = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`;
+export const dollars = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;

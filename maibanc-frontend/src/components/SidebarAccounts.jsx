@@ -50,21 +50,21 @@ export default function SidebarAccounts() {
   return (
     <div className="mt-6 space-y-4 border-t border-line pt-4">
       <div className="flex items-center justify-between px-2">
-        <span className="font-body text-[10.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+        <span className="font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
           Accounts
         </span>
         {canEdit && <button
           onClick={() => refresh.mutate()}
           disabled={refresh.isPending}
           title="Refresh balances from your bank"
-          className="font-body text-[11px] font-semibold text-green hover:underline disabled:opacity-50"
+          className="font-body text-[12px] font-semibold text-green hover:underline disabled:opacity-50"
         >
           {refresh.isPending ? 'Refreshing…' : justRefreshed ? 'Refreshed' : 'Refresh'}
         </button>}
       </div>
       {Array.from(grouped.entries()).map(([type, accounts]) => (
         <div key={type}>
-          <div className="mb-1 px-2 font-body text-[10.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <div className="mb-1 px-2 font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
             {TYPE_LABELS[type] ?? type}
           </div>
           {accounts.map((a) => (

@@ -5,7 +5,7 @@ import { audit, categoryName, dollars } from "../middleware/audit";
 import { ruleMatcher } from "../services/categoryRules";
 import { decrypt } from "../services/encryption";
 import { syncAllItemsForWorkspace } from "../services/transactionSync";
-import { dayInput } from "../services/dates";
+import { dayInput, readableDay } from "../services/dates";
 import { addTransaction, changeTransaction, isManual } from "../services/manualTransactions";
 import { moneyInput, sumMoney, toCents } from "../services/money";
 import { KINDS } from "../services/ledger";
@@ -21,7 +21,7 @@ const findOwn = (req: Request<{ id: string }>) =>
 
 /** How the audit log refers to a transaction. */
 const label = (t: { name: string; amount: number; date: Date }) =>
-  `"${t.name}" (${dollars(t.amount)}, ${t.date.toISOString().slice(0, 10)})`;
+  `"${t.name}" (${dollars(t.amount)}, ${readableDay(t.date)})`;
 
 const listQuerySchema = z.object({
   category: z.string().optional(),
@@ -496,6 +496,6 @@ transactionsRouter.post("/sync", async (req, res) => {
     res.json({ syncedItems: itemCount });
   } catch (err: any) {
     console.error("Manual sync error:", err?.response?.data ?? err);
-    res.status(500).json({ error: "Failed to sync transactions." });
+    res.status(500).json({ error: "Your transactions could not be updated. Please try again in a few minutes." });
   }
 });

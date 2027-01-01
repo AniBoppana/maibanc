@@ -38,7 +38,6 @@ import {
   IconTrendDown,
 } from './Icons';
 import './App.css';
-import './monarch.css';
 
 const queryClient = new QueryClient({
   defaultOptions: {
@@ -59,7 +58,7 @@ const PAGES = [
   { id: 'reconcile', label: 'Reconcile', icon: IconCheck, component: Reconcile },
   { id: 'bills', label: 'Bills', icon: IconReceipt, component: Bills },
   { id: 'investments', label: 'Investments', icon: IconBarChart, component: Investments },
-  { id: 'forecast', label: 'Calendar / Forecast', icon: IconCalendar, component: Forecast },
+  { id: 'forecast', label: 'Calendar & Forecast', icon: IconCalendar, component: Forecast },
   { id: 'budgets', label: 'Budgets', icon: IconTarget, component: Budgets },
   { id: 'debts', label: 'Loans & Debt', icon: IconTrendDown, component: Debts },
   { id: 'networth', label: 'Net Worth', icon: IconTrendUp, component: NetWorth },
@@ -148,7 +147,7 @@ function WorkspaceSwitcher() {
   const { workspaces, current, switchTo } = useWorkspace();
   if (workspaces.length < 2) return null;
   return (
-    <div className="mb-5 px-2">
+    <div className="mb-4 px-2">
       <select
         value={current.id}
         onChange={(e) => switchTo(e.target.value)}
@@ -191,13 +190,13 @@ function AppShell() {
 
   return (
     <div className="mc-shell flex">
-      <aside className="mc-sidebar flex w-64 shrink-0 flex-col overflow-y-auto px-4 py-6">
-        <div className="mb-8 flex items-center justify-between px-2">
+      <aside className="mc-sidebar flex w-60 shrink-0 flex-col overflow-y-auto px-3 py-5">
+        <div className="mb-5 flex items-center justify-between px-2">
           <img src="/logo.svg" alt="Maibanc" className="h-7 w-auto" />
           <UserButton appearance={CLERK_APPEARANCE} />
         </div>
         <WorkspaceSwitcher />
-        <nav className="flex flex-col gap-1">
+        <nav className="flex flex-col gap-0.5">
           {PAGES.map((page) => {
             const Icon = page.icon;
             return (
@@ -216,7 +215,7 @@ function AppShell() {
         <SidebarAccounts />
       </aside>
 
-      <main className="min-h-screen flex-1 overflow-y-auto">
+      <main className="min-w-0 flex-1">
         <NavigationContext.Provider value={navigate}>
           <InviteBanner />
           <ActivePage key={current.id} params={pageParams} />
@@ -230,7 +229,7 @@ function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <SignedOut>
-        <div className="mc-shell flex min-h-screen items-center justify-center p-6">
+        <div className="mc-shell flex items-center justify-center p-6">
           <div className="w-full max-w-sm">
             <img src="/logo.svg" alt="Maibanc" className="mx-auto mb-8 h-8 w-auto" />
             <SignIn appearance={CLERK_APPEARANCE} />

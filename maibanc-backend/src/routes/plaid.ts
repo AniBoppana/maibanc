@@ -39,7 +39,7 @@ plaidRouter.post("/link-token", requireOwner, async (req, res) => {
     res.json({ linkToken: response.data.link_token });
   } catch (err: any) {
     console.error("link-token error:", err?.response?.data ?? err);
-    res.status(500).json({ error: "Failed to create link token." });
+    res.status(500).json({ error: "Bank linking is unavailable right now. Please try again in a few minutes." });
   }
 });
 
@@ -77,7 +77,7 @@ plaidRouter.post("/link-token/update", requireOwner, async (req, res) => {
     res.json({ linkToken: response.data.link_token });
   } catch (err: any) {
     console.error("link-token update error:", err?.response?.data ?? err);
-    res.status(500).json({ error: "Failed to create update link token." });
+    res.status(500).json({ error: "This bank could not be reconnected right now. Please try again in a few minutes." });
   }
 });
 
@@ -151,7 +151,7 @@ plaidRouter.post("/exchange-public-token", requireOwner, async (req, res) => {
     });
   } catch (err: any) {
     console.error("exchange-public-token error:", err?.response?.data ?? err);
-    res.status(500).json({ error: "Failed to exchange public token." });
+    res.status(500).json({ error: "The bank was not connected. Please try linking it again." });
   }
 });
 

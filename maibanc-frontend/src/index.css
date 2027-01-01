@@ -1,5 +1,7 @@
 @import url("https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,400..800&family=Public+Sans:wght@400;500;600;700&display=swap");
 @import "tailwindcss";
+/* In the components layer, so a utility class on an element (px-3, text-[12px]) wins over these. */
+@import "./monarch.css" layer(components);
 
 @theme {
   /* Maibanc system — cards, soft-but-branded palette, charts as centerpiece.

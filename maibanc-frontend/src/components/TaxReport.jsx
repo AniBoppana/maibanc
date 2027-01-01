@@ -33,18 +33,18 @@ export default function TaxReport() {
     }
   };
 
-  if (isLoading) return <div className="p-10 font-body text-sm text-charcoal-soft">Loading tax report…</div>;
+  if (isLoading) return <div className="p-8 font-body text-sm text-charcoal-soft">Loading tax report…</div>;
 
   const summary = data?.summary ?? [];
   const est = data?.estimatedTax;
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <div className="mb-8 flex items-center justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold text-charcoal">Tax Report</h1>
           <p className="mt-1 font-body text-[13.5px] text-charcoal-soft">
-            Tag transactions in Transactions, then review and export here.
+            Tag transactions on the Transactions page, then review and export them here.
           </p>
         </div>
         <div className="flex items-center gap-3">
@@ -65,11 +65,11 @@ export default function TaxReport() {
         <div className="mb-6 grid grid-cols-2 gap-4 lg:grid-cols-4">
           {summary.map((s) => (
             <div key={s.taxCategory} className="mc-card p-5">
-              <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">
+              <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
                 {formatCategory(s.taxCategory)}
               </div>
               <div className="mc-tnum mt-1 font-display text-xl font-bold text-charcoal">{money(s.total)}</div>
-              <div className="font-body text-[11.5px] text-charcoal-soft">{s.count} transactions</div>
+              <div className="font-body text-[12px] text-charcoal-soft">{s.count} transactions</div>
             </div>
           ))}
         </div>
@@ -99,7 +99,7 @@ export default function TaxReport() {
               ['Est. Quarterly Payment', est.quarterlyPayment],
             ].map(([label, value]) => (
               <div key={label}>
-                <div className="font-body text-[11px] font-semibold uppercase tracking-wide text-charcoal-soft">{label}</div>
+                <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">{label}</div>
                 <div className="mc-tnum mt-1 font-display text-base font-bold text-charcoal">{money(value)}</div>
               </div>
             ))}

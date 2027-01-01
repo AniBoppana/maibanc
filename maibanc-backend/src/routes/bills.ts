@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../db/client";
 import { audit, dollars } from "../middleware/audit";
 import { billStatus, dueAfter, FREQUENCIES, type Frequency } from "../services/bills";
-import { dayInput, dayString, today } from "../services/dates";
+import { dayInput, dayString, today, readableDay } from "../services/dates";
 import { detectRecurring } from "../services/forecastService";
 import { positiveMoney } from "../services/money";
 
@@ -82,7 +82,7 @@ billsRouter.post("/", async (req, res) => {
   const bill = await prisma.bill.create({
     data: { ...parsed.data, workspaceId: req.workspaceId, firstDue: parsed.data.nextDue },
   });
-  audit(res, `Added the bill "${bill.name}" of ${dollars(bill.amount)}, due ${dayString(parsed.data.nextDue)}`, bill.id);
+  audit(res, `Added the bill "${bill.name}" of ${dollars(bill.amount)}, due ${readableDay(parsed.data.nextDue)}`, bill.id);
   res.status(201).json({ bill: { id: bill.id } });
 });
 
@@ -158,8 +158,8 @@ for (const action of ["pay", "skip"] as const) {
     audit(
       res,
       action === "pay"
-        ? `Marked "${bill.name}" due ${dayString(dueDate)} as paid, ${dollars(settled.amount)}`
-        : `Skipped "${bill.name}" due ${dayString(dueDate)}`
+        ? `Marked "${bill.name}" due ${readableDay(dueDate)} as paid, ${dollars(settled.amount)}`
+        : `Skipped "${bill.name}" due ${readableDay(dueDate)}`
     );
     res.json({ nextDue: nextDue && dayString(nextDue) });
   });
@@ -181,6 +181,6 @@ billsRouter.post("/:id/undo", async (req, res) => {
     prisma.billPayment.deleteMany({ where: { id: last.id } }),
     prisma.bill.update({ where: { id: bill.id }, data: { nextDue: last.dueDate } }),
   ]);
-  audit(res, `Made "${bill.name}" due ${dayString(last.dueDate)} unpaid again`);
+  audit(res, `Made "${bill.name}" due ${readableDay(last.dueDate)} unpaid again`);
   res.json({ nextDue: dayString(last.dueDate) });
 });
