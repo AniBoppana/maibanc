@@ -5,6 +5,7 @@ import api, { describeError } from '../api';
 import { useStamp } from '../useStamp';
 import { useWorkspace } from '../workspace';
 import ImportPanel from './ImportPanel';
+import { AddManualAccount, ManualAccountActions } from './ManualAccount';
 
 function EditableAccountName({ account, onSave, disabled }) {
   const [editing, setEditing] = useState(false);
@@ -326,6 +327,7 @@ export default function ConnectBank() {
                           disabled={!canEdit}
                           onSave={(nickname) => renameAccount.mutate({ id: a.id, nickname })}
                         />
+                        {item.status === 'manual' && <ManualAccountActions account={a} />}
                       </td>
                       <td className="mc-tnum font-body text-[13px] text-charcoal-soft">
                         {a.currentBalance == null
@@ -352,7 +354,8 @@ export default function ConnectBank() {
         <p className="mb-10 font-body text-[13px] text-charcoal-soft">No accounts connected yet.</p>
       )}
 
-      {canEdit && <ImportPanel accounts={accountsData?.accounts ?? []} />}
+      {canEdit && <AddManualAccount onAdded={() => showStamp('Added')} />}
+      {canEdit && <ImportPanel accounts={(accountsData?.accounts ?? []).filter((a) => a.type !== 'asset')} />}
     </div>
   );
 }

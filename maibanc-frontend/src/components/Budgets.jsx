@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../api';
 import { useState } from 'react';
-import { formatCategory } from '../format';
+import { formatCategory, formatMoney } from '../format';
 import { useStamp } from '../useStamp';
 import { useWorkspace } from '../workspace';
 
@@ -412,17 +412,21 @@ export default function Budgets() {
     queryKey: ['categories'],
     queryFn: async () => (await api.get('/api/transactions/categories')).data?.categories || [],
   });
-  const { data: forecast } = useQuery({
-    queryKey: ['forecast'],
-    queryFn: async () => (await api.get('/api/forecast')).data,
-  });
 
-  const pacingByCategory = new Map((forecast?.budgetPacing ?? []).map((p) => [p.category, p]));
+  // The dashboard's alerts and the forecast also follow from budgets.
+  const refreshBudgets = () => {
+    for (const key of ['budgets', 'forecast', 'alerts', 'reports']) queryClient.invalidateQueries({ queryKey: [key] });
+  };
+
+  const rolloverToggle = useMutation({
+    mutationFn: async ({ category, amount, rollover }) => api.post('/api/budgets', { category, amount, rollover }),
+    onSuccess: refreshBudgets,
+  });
 
   const createBudget = useMutation({
     mutationFn: async () => api.post('/api/budgets', { category: newCategory, amount: parseFloat(newAmount) }),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['budgets'] });
+      refreshBudgets();
       setNewCategory('');
       setNewAmount('');
       showStamp('Added');
@@ -432,7 +436,7 @@ export default function Budgets() {
   const deleteBudget = useMutation({
     mutationFn: async (id) => api.delete(`/api/budgets/${id}`),
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['budgets'] });
+      refreshBudgets();
       showStamp('Removed');
     },
   });
@@ -486,9 +490,9 @@ export default function Budgets() {
       ) : budgets?.length > 0 ? (
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {budgets.map((budget) => {
-            const pacing = pacingByCategory.get(budget.category);
-            const pct = pacing ? Math.min(100, (pacing.spentSoFar / budget.amount) * 100) : 0;
-            const over = pacing ? pacing.spentSoFar > budget.amount : false;
+            const { spentSoFar, carried, available } = budget;
+            const over = spentSoFar > available;
+            const pct = over ? 100 : available > 0 ? Math.max(0, (spentSoFar / available) * 100) : 0;
             return (
               <div key={budget.id} className="mc-card p-5">
                 <div className="mb-3 flex items-start justify-between">
@@ -497,8 +501,13 @@ export default function Budgets() {
                       {formatCategory(budget.category)}
                     </div>
                     <div className="mc-tnum font-body text-[12.5px] text-charcoal-soft">
-                      {pacing ? money(pacing.spentSoFar) : '$0.00'} of {money(budget.amount)}
+                      {formatMoney(spentSoFar)} of {formatMoney(available)}
                     </div>
+                    {budget.rollover && (
+                      <div className="mc-tnum font-body text-[11.5px] text-charcoal-soft">
+                        {money(budget.amount)} a month, {formatMoney(Math.abs(carried))} {carried < 0 ? 'overspent before' : 'carried over'}
+                      </div>
+                    )}
                   </div>
                   {canEdit && <button
                     onClick={() => deleteBudget.mutate(budget.id)}
@@ -514,6 +523,15 @@ export default function Budgets() {
                     style={{ width: `${pct}%` }}
                   />
                 </div>
+                <label className="mt-3 flex items-center gap-2 font-body text-[12px] text-charcoal-soft">
+                  <input
+                    type="checkbox"
+                    checked={budget.rollover}
+                    disabled={!canEdit || rolloverToggle.isPending}
+                    onChange={(e) => rolloverToggle.mutate({ category: budget.category, amount: budget.amount, rollover: e.target.checked })}
+                  />
+                  Carry what is left, or overspent, into the next month
+                </label>
               </div>
             );
           })}

@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { localToday } from './format';
 import { getWorkspaceId } from './workspace';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
@@ -41,6 +42,8 @@ api.interceptors.request.use(async (config) => {
   }
   const workspaceId = getWorkspaceId();
   if (workspaceId) config.headers['X-Workspace-Id'] = workspaceId;
+  // What is due or overspent depends on the day it is here, not on the server.
+  config.params = { today: localToday(), ...config.params };
   return config;
 });
 

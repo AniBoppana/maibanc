@@ -135,3 +135,31 @@ export function IconBank({ className }) {
     </svg>
   );
 }
+
+export function IconReceipt({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M5.5 3.5h13v17l-2.2-1.5-2.1 1.5-2.2-1.5-2.2 1.5-2.1-1.5-2.2 1.5z" />
+      <line x1="9" y1="8.5" x2="15" y2="8.5" />
+      <line x1="9" y1="12.5" x2="15" y2="12.5" />
+    </svg>
+  );
+}
+
+export function IconCheck({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="12" cy="12" r="8.5" />
+      <polyline points="8,12.3 11,15.2 16.2,9.2" />
+    </svg>
+  );
+}
+
+export function IconTrendDown({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <polyline points="3.5,7 9,13 13,9.5 20.5,18" />
+      <polyline points="14.5,18 20.5,18 20.5,12" />
+    </svg>
+  );
+}

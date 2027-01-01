@@ -36,6 +36,11 @@ const BUCKET_LABELS = {
   hsa: 'HSA',
   student: 'Student Loan',
   mortgage: 'Mortgage',
+  depository: 'Cash',
+  credit: 'Credit Card',
+  loan: 'Loan',
+  investment: 'Investment',
+  asset: 'Property & Assets',
 };
 
 export default function NetWorth() {

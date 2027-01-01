@@ -6,6 +6,9 @@ import NetWorth from './components/NetWorth';
 import Transactions from './components/Transactions';
 import Budgets from './components/Budgets';
 import Investments from './components/Investments';
+import Bills from './components/Bills';
+import Reconcile from './components/Reconcile';
+import Debts from './components/Debts';
 import Forecast from './components/Forecast';
 import TaxReport from './components/TaxReport';
 import BusinessPnL from './components/BusinessPnL';
@@ -30,6 +33,9 @@ import {
   IconSpark,
   IconBank,
   IconPeople,
+  IconReceipt,
+  IconCheck,
+  IconTrendDown,
 } from './Icons';
 import './App.css';
 import './monarch.css';
@@ -50,9 +56,12 @@ const queryClient = new QueryClient({
 const PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: IconGrid, component: Dashboard },
   { id: 'transactions', label: 'Transactions', icon: IconList, component: Transactions },
+  { id: 'reconcile', label: 'Reconcile', icon: IconCheck, component: Reconcile },
+  { id: 'bills', label: 'Bills', icon: IconReceipt, component: Bills },
   { id: 'investments', label: 'Investments', icon: IconBarChart, component: Investments },
   { id: 'forecast', label: 'Calendar / Forecast', icon: IconCalendar, component: Forecast },
   { id: 'budgets', label: 'Budgets', icon: IconTarget, component: Budgets },
+  { id: 'debts', label: 'Loans & Debt', icon: IconTrendDown, component: Debts },
   { id: 'networth', label: 'Net Worth', icon: IconTrendUp, component: NetWorth },
   { id: 'reports', label: 'Reports', icon: IconClipboard, component: Reports },
   { id: 'tax', label: 'Tax Report', icon: IconFile, component: TaxReport },

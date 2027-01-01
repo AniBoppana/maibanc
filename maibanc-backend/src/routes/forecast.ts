@@ -1,4 +1,5 @@
 import { Router } from "express";
+import { today } from "../services/dates";
 import {
   getCategoryAverages,
   detectRecurring,
@@ -21,7 +22,7 @@ forecastRouter.get("/", async (req, res) => {
     const [categoryAverages, recurring, budgetPacing, balanceProjection] = await Promise.all([
       getCategoryAverages(req.workspaceId),
       detectRecurring(req.workspaceId),
-      getBudgetPacing(req.workspaceId),
+      getBudgetPacing(req.workspaceId, today(req)),
       getBalanceProjection(req.workspaceId),
     ]);
 

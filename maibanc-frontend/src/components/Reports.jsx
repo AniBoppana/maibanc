@@ -2,6 +2,9 @@ import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, BarChart, Bar, XAxis, YAxis, CartesianGrid } from 'recharts';
 import api from '../api';
+import { Field } from './Form';
+import { useTags } from '../useTags';
+import { TagSelect } from './Tags';
 import { formatCategory } from '../format';
 import { CHART_PALETTE, CHART_LINE, CHART_CHARCOAL_SOFT } from '../chartColors';
 
@@ -461,6 +464,8 @@ export default function Reports() {
   const [customFrom, setCustomFrom] = useState('');
   const [customTo, setCustomTo] = useState('');
   const [selectedAccountIds, setSelectedAccountIds] = useState([]);
+  const [tag, setTag] = useState('');
+  const tags = useTags();
 
   const { data: accountsData } = useQuery({
     queryKey: ['accounts'],
@@ -470,12 +475,13 @@ export default function Reports() {
   const range = preset === 'custom' ? { from: customFrom, to: customTo } : presetRange(preset);
 
   const { data, isLoading, error } = useQuery({
-    queryKey: ['reports', reportType, range.from, range.to, selectedAccountIds.join(',')],
+    queryKey: ['reports', reportType, range.from, range.to, selectedAccountIds.join(','), tag],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (range.from) params.append('from', range.from);
       if (range.to) params.append('to', range.to);
       if (selectedAccountIds.length > 0) params.append('accountIds', selectedAccountIds.join(','));
+      if (tag) params.append('tag', tag);
       return (await api.get(`/api/reports/${reportType}?${params.toString()}`)).data?.result;
     },
   });
@@ -539,6 +545,11 @@ export default function Reports() {
             onClear={() => setSelectedAccountIds([])}
           />
         </label>
+        {tags.length > 0 && (
+          <Field label="Tag">
+            <TagSelect value={tag} onChange={setTag} tags={tags} />
+          </Field>
+        )}
       </div>
 
       {isLoading ? (
