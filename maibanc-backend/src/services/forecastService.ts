@@ -1,5 +1,6 @@
 import { prisma } from "../db/client";
 import { getEffectiveCategoryAmounts } from "./effectiveCategories";
+import { loadLedger, totals as ledgerTotals } from "./ledger";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -20,6 +21,7 @@ export async function getCategoryAverages(userId: string, months = 3) {
   }
 
   return Array.from(totals.entries())
+    .filter(([, total]) => total > 0)
     .map(([category, total]) => ({
       category,
       monthlyAverage: Math.round((total / months) * 100) / 100,
@@ -35,21 +37,19 @@ export async function detectRecurring(userId: string, months = 4) {
   const since = new Date();
   since.setMonth(since.getMonth() - months);
 
-  const transactions = await prisma.transaction.findMany({
-    where: {
-      account: { item: { userId } },
-      date: { gte: since },
-      amount: { gt: 0 },
-      pending: false,
-    },
-    select: { amount: true, date: true, merchantName: true, name: true, category: true, userCategory: true },
-    orderBy: { date: "asc" },
-  });
+  // Split parts are merged back: a recurring charge recurs as one amount.
+  const byTransaction = new Map<string, { amount: number; date: Date; name: string; category: string }>();
+  for (const e of await loadLedger(userId, { from: since })) {
+    if (e.kind !== "spend") continue;
+    const seen = byTransaction.get(e.transactionId);
+    if (seen) seen.amount += e.amount;
+    else byTransaction.set(e.transactionId, { amount: e.amount, date: e.date, name: e.name, category: e.category });
+  }
+  const transactions = Array.from(byTransaction.values()).filter((t) => t.amount > 0);
 
   const groups = new Map<string, typeof transactions>();
   for (const t of transactions) {
-    const merchant = t.merchantName ?? t.name;
-    const key = `${merchant}__${Math.round(t.amount)}`;
+    const key = `${t.name}__${Math.round(t.amount)}`;
     groups.set(key, [...(groups.get(key) ?? []), t]);
   }
 
@@ -66,8 +66,8 @@ export async function detectRecurring(userId: string, months = 4) {
     if (avgInterval >= 25 && avgInterval <= 35) {
       const last = txns[txns.length - 1];
       recurring.push({
-        merchant: last.merchantName ?? last.name,
-        category: last.userCategory ?? last.category,
+        merchant: last.name,
+        category: last.category,
         averageAmount:
           Math.round(
             (txns.reduce((s: number, t: { amount: number }) => s + t.amount, 0) / txns.length) *
@@ -140,29 +140,9 @@ export async function getBalanceProjection(userId: string) {
   const dayOfMonth = now.getDate();
   const daysRemaining = daysInMonth - dayOfMonth;
 
-  const [spendAgg, incomeAgg] = await Promise.all([
-    prisma.transaction.aggregate({
-      where: {
-        account: { item: { userId } },
-        date: { gte: startOfMonth },
-        amount: { gt: 0 },
-        pending: false,
-      },
-      _sum: { amount: true },
-    }),
-    prisma.transaction.aggregate({
-      where: {
-        account: { item: { userId } },
-        date: { gte: startOfMonth },
-        amount: { lt: 0 },
-        pending: false,
-      },
-      _sum: { amount: true },
-    }),
-  ]);
-
-  const dailySpend = (spendAgg._sum.amount ?? 0) / dayOfMonth;
-  const dailyIncome = Math.abs(incomeAgg._sum.amount ?? 0) / dayOfMonth;
+  const month = ledgerTotals(await loadLedger(userId, { from: startOfMonth }));
+  const dailySpend = month.expenses / dayOfMonth;
+  const dailyIncome = month.income / dayOfMonth;
 
   const projectedEndOfMonthBalance =
     currentBalance - dailySpend * daysRemaining + dailyIncome * daysRemaining;

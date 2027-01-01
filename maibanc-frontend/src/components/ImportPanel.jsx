@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import api from '../api';
+import api, { describeError } from '../api';
 
 const TAX_CATEGORIES = [
   { value: '', label: 'Leave untagged' },
@@ -13,10 +13,33 @@ const TAX_CATEGORIES = [
   { value: 'MILEAGE_TRAVEL', label: 'Mileage/Travel' },
 ];
 
+// The server accepts 6 MB per request: files grow by a third on the way there, and quotes in JSON count twice.
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
+const MAX_COMMIT_BYTES = 5.5 * 1024 * 1024;
+const TOO_LARGE = 'That file is too large. Try exporting a shorter date range.';
+
 function money(n) {
   const v = Number(n) || 0;
   const abs = Math.abs(v);
   return `${v < 0 ? '−' : ''}$${abs.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+// Mirrors parseAmount in the backend's importService.
+function parseAmount(raw) {
+  let text = String(raw ?? '').trim().replace(/\u2212/g, '-');
+  let negative = false;
+  if (/^\(.*\)$/.test(text)) {
+    negative = true;
+    text = text.slice(1, -1);
+  }
+  text = text.replace(/[$,\s]/g, '');
+  if (text.endsWith('-')) {
+    negative = true;
+    text = text.slice(0, -1);
+  }
+  if (!/^[+-]?(\d+\.?\d*|\.\d+)$/.test(text)) return null;
+  const value = parseFloat(text);
+  return negative ? -Math.abs(value) : value;
 }
 
 // Client-side mirror of the backend's applyMapping — used only to show a
@@ -29,12 +52,12 @@ function previewFromMapping(rows, mapping, flipSign) {
       const name = mapping.name ? row[mapping.name] : null;
       let amount = null;
       if (mapping.amount) {
-        const v = parseFloat(String(row[mapping.amount] ?? '').replace(/[$,]/g, ''));
-        if (!Number.isNaN(v)) amount = flipSign ? -v : v;
+        const v = parseAmount(row[mapping.amount]);
+        if (v !== null) amount = flipSign ? 0 - v : v;
       } else if (mapping.debit || mapping.credit) {
-        const debit = mapping.debit ? parseFloat(String(row[mapping.debit] ?? '0').replace(/[$,]/g, '')) || 0 : 0;
-        const credit = mapping.credit ? parseFloat(String(row[mapping.credit] ?? '0').replace(/[$,]/g, '')) || 0 : 0;
-        amount = debit - credit;
+        const debit = mapping.debit ? parseAmount(row[mapping.debit]) : null;
+        const credit = mapping.credit ? parseAmount(row[mapping.credit]) : null;
+        if (debit !== null || credit !== null) amount = Math.abs(debit ?? 0) - Math.abs(credit ?? 0);
       }
       return { date, name, amount };
     })
@@ -75,10 +98,11 @@ export default function ImportPanel({ accounts }) {
       setResult(null);
       if (data.needsMapping) {
         setMapping(data.suggestedMapping);
+        setFlipSign(Boolean(data.suggestedFlipSign));
         setAmountMode(data.suggestedMapping.amount ? 'single' : 'debit-credit');
       }
     },
-    onError: (err) => setError(err.response?.data?.error ?? 'Could not read that file.'),
+    onError: (err) => setError(describeError(err, 'Could not read that file.')),
   });
 
   const commitMutation = useMutation({
@@ -89,13 +113,19 @@ export default function ImportPanel({ accounts }) {
           ? { newAccount: { name: newAccountName, type: newAccountType, isBusiness: newAccountBusiness } }
           : { accountId: targetAccountId }),
         ...(preview.needsMapping
-          ? { rows: preview.rows, mapping, flipSign: amountMode === 'single' ? flipSign : false }
+          ? { rows: preview.rows, mapping: activeMapping, flipSign: amountMode === 'single' ? flipSign : false }
           : { transactions: preview.transactions }),
       };
-      return (await api.post('/api/imports/commit', body)).data;
+      const json = JSON.stringify(body);
+      if (new Blob([JSON.stringify(json)]).size > MAX_COMMIT_BYTES) throw new Error(TOO_LARGE);
+      return (await api.post('/api/imports/commit', json)).data;
     },
     onSuccess: (data) => {
       setResult(data);
+      setError(null);
+      // Default the next file to the same account, so overlapping statements are de-duplicated.
+      setTargetMode('existing');
+      setTargetAccountId(data.accountId);
       setPreview(null);
       setMapping(null);
       if (fileInputRef.current) fileInputRef.current.value = '';
@@ -104,12 +134,28 @@ export default function ImportPanel({ accounts }) {
       queryClient.invalidateQueries({ queryKey: ['plaidItems'] });
       queryClient.invalidateQueries({ queryKey: ['forecast'] });
     },
-    onError: (err) => setError(err.response?.data?.error ?? 'Import failed.'),
+    onError: (err) => setError(err.message === TOO_LARGE ? TOO_LARGE : describeError(err, 'Import failed.')),
   });
 
   const handleFile = (e) => {
     const file = e.target.files?.[0];
-    if (file) uploadMutation.mutate(file);
+    // Without this, picking the same file again after an error fires no change event.
+    e.target.value = '';
+    if (file?.size > MAX_FILE_BYTES) {
+      setError(TOO_LARGE);
+    } else if (file) {
+      setError(null);
+      uploadMutation.mutate(file);
+    }
+  };
+
+  // Only the columns for the chosen amount format; the server would otherwise prefer `amount`.
+  const activeMapping = {
+    date: mapping?.date ?? null,
+    name: mapping?.name ?? null,
+    amount: amountMode === 'single' ? mapping?.amount ?? null : null,
+    debit: amountMode === 'debit-credit' ? mapping?.debit ?? null : null,
+    credit: amountMode === 'debit-credit' ? mapping?.credit ?? null : null,
   };
 
   const rowCount = preview?.needsMapping ? preview.rows.length : preview?.transactions?.length ?? 0;
@@ -121,13 +167,7 @@ export default function ImportPanel({ accounts }) {
   const livePreviewRows = preview?.needsMapping
     ? previewFromMapping(
         preview.rows,
-        {
-          date: mapping?.date ?? null,
-          name: mapping?.name ?? null,
-          amount: amountMode === 'single' ? mapping?.amount ?? null : null,
-          debit: amountMode === 'debit-credit' ? mapping?.debit ?? null : null,
-          credit: amountMode === 'debit-credit' ? mapping?.credit ?? null : null,
-        },
+        activeMapping,
         amountMode === 'single' ? flipSign : false
       )
     : (preview?.transactions ?? []).slice(0, 8);
@@ -147,7 +187,7 @@ export default function ImportPanel({ accounts }) {
           <input
             ref={fileInputRef}
             type="file"
-            accept=".csv,.xlsx,.xls,.ofx,.qfx,.qif"
+            accept=".csv,.xlsx,.ofx,.qfx,.qif"
             onChange={handleFile}
             className="hidden"
           />
@@ -164,6 +204,8 @@ export default function ImportPanel({ accounts }) {
       {result && (
         <div className="mt-3 rounded-lg border border-green/30 bg-green-soft p-3 font-body text-[12.5px] text-charcoal">
           Imported {result.imported} transaction{result.imported === 1 ? '' : 's'}.{' '}
+          {result.duplicates > 0 && `${result.duplicates} already in this account ${result.duplicates === 1 ? 'was' : 'were'} skipped. `}
+          {result.skipped > 0 && `${result.skipped} row${result.skipped === 1 ? '' : 's'} without a valid date, description or amount ${result.skipped === 1 ? 'was' : 'were'} skipped. `}
           <button
             onClick={() => setResult(null)}
             className="font-semibold text-green hover:underline"
@@ -234,12 +276,12 @@ export default function ImportPanel({ accounts }) {
                     ))}
                   </select>
                   <span className="mt-1 block font-body text-[10.5px] text-charcoal-soft">
-                    By default, positive = money out, negative = money in. Banks vary — check the
-                    preview below: an everyday purchase should show red (money out).
+                    We detect whether your bank records purchases as negative. Check the preview
+                    below: an everyday purchase should show red (money out).
                   </span>
                   <label className="mt-2 flex items-center gap-2 font-body text-[12px] text-charcoal">
                     <input type="checkbox" checked={flipSign} onChange={(e) => setFlipSign(e.target.checked)} />
-                    This file has it backwards (flip the sign)
+                    Purchases are negative in this file (flip the sign)
                   </label>
                 </label>
               ) : (

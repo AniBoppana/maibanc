@@ -1,26 +1,4 @@
 import "dotenv/config";
-import express from "express";
-import cors from "cors";
-import helmet from "helmet";
-import { clerkMiddleware } from "@clerk/express";
-
-import { plaidRouter } from "./routes/plaid";
-import { transactionsRouter } from "./routes/transactions";
-import { accountsRouter } from "./routes/accounts";
-import { budgetsRouter } from "./routes/budgets";
-import { forecastRouter } from "./routes/forecast";
-import { investmentsRouter } from "./routes/investments";
-import { networthRouter } from "./routes/networth";
-import { taxRouter } from "./routes/tax";
-import { businessRouter } from "./routes/business";
-import { insightsRouter } from "./routes/insights";
-import { categoryRulesRouter } from "./routes/categoryRules";
-import { savingsGoalsRouter } from "./routes/savingsGoals";
-import { alertsRouter } from "./routes/alerts";
-import { groupsRouter } from "./routes/groups";
-import { reportsRouter } from "./routes/reports";
-import { importsRouter } from "./routes/imports";
-import { devTokenRouter } from "./routes/devToken";
 
 // ── Startup env check ─────────────────────────────────────────────────────────
 const REQUIRED_ENV = [
@@ -37,61 +15,18 @@ if (missing.length > 0) {
   process.exit(1);
 }
 
-// ── App setup ─────────────────────────────────────────────────────────────────
-const app = express();
-
-app.use(helmet({ contentSecurityPolicy: false }));
-app.use(
-  cors({
-    origin: (process.env.ALLOWED_ORIGINS ?? "").split(",").filter(Boolean),
-    credentials: true,
-  })
-);
-// Captures the exact raw bytes of each request body alongside the parsed
-// JSON — Plaid's webhook signature covers a hash of those exact bytes, and
-// re-serializing the parsed object isn't guaranteed to reproduce them.
-app.use(
-  express.json({
-    verify: (req, _res, buf) => {
-      req.rawBody = buf;
-    },
-  })
-);
-
-// Populates req.auth via getAuth() — does not block unauthenticated requests.
-// requireAuth middleware (per-route) is what actually enforces login.
-app.use(clerkMiddleware());
-
-// ── Routes ────────────────────────────────────────────────────────────────────
-app.get("/health", (_req, res) => res.json({ ok: true, env: process.env.PLAID_ENV }));
-// Testing helper only: verifies a password and mints a session token outside
-// Clerk's own hosted flow (no rate limiting, and its errors reveal whether an
-// email exists). Was mounted unconditionally — restricted to dev the same way
-// the X-Dev-User-Id bypass already is, so it doesn't exist as an attack
-// surface once NODE_ENV=production.
-if (process.env.NODE_ENV === "development") {
-  app.use("/dev-token", devTokenRouter);
+// Development runs against a local database, never the live one.
+if (process.env.NODE_ENV === "development" && process.env.ALLOW_REMOTE_DATABASE !== "true") {
+  const host = new URL(process.env.DATABASE_URL!).hostname;
+  if (!["localhost", "127.0.0.1", "[::1]"].includes(host)) {
+    console.error("\nDATABASE_URL points to a remote database while NODE_ENV=development.");
+    console.error("Use a local database (see README.md), or set ALLOW_REMOTE_DATABASE=true to override.\n");
+    process.exit(1);
+  }
 }
 
-app.use("/api/plaid", plaidRouter);
-app.use("/api/transactions", transactionsRouter);
-app.use("/api/accounts", accountsRouter);
-app.use("/api/budgets", budgetsRouter);
-app.use("/api/forecast", forecastRouter);
-app.use("/api/investments", investmentsRouter);
-app.use("/api/networth", networthRouter);
-app.use("/api/tax", taxRouter);
-app.use("/api/business", businessRouter);
-app.use("/api/insights", insightsRouter);
-app.use("/api/category-rules", categoryRulesRouter);
-app.use("/api/savings-goals", savingsGoalsRouter);
-app.use("/api/alerts", alertsRouter);
-app.use("/api/groups", groupsRouter);
-app.use("/api/reports", reportsRouter);
-app.use("/api/imports", importsRouter);
-
-// ── 404 handler ───────────────────────────────────────────────────────────────
-app.use((_req, res) => res.status(404).json({ error: "Not found." }));
+// Loaded after the checks above, so a bad setup fails with a clear message first.
+const { app } = require("./app") as typeof import("./app");
 
 // ── Start ─────────────────────────────────────────────────────────────────────
 const port = Number(process.env.PORT ?? 4000);

@@ -1,5 +1,7 @@
 import { plaidClient } from "./plaidClient";
 import { prisma } from "../db/client";
+import { ruleMatcher } from "./categoryRules";
+import { loadKeptTransactions } from "./bankConnections";
 
 /**
  * Refreshes stored balances for every account under a Plaid Item from a
@@ -49,11 +51,8 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
   );
 
   const rules = await prisma.categoryRule.findMany({ where: { userId: item.userId } });
-  const matchRule = (name: string, merchantName: string | null) => {
-    const haystack = `${name} ${merchantName ?? ""}`.toLowerCase();
-    const hit = rules.find((r: { matchValue: string }) => haystack.includes(r.matchValue.toLowerCase()));
-    return hit?.category ?? null;
-  };
+  const matchRule = ruleMatcher(rules);
+  const kept = await loadKeptTransactions(item.accounts.map((a) => a.id));
 
   let cursor: string | undefined = item.cursor ?? undefined;
   let hasMore = true;
@@ -70,6 +69,16 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
       const accountId = accountIdByPlaidId.get(txn.account_id);
       if (!accountId) continue;
 
+      // History kept from before a disconnect comes back under new ids. Adopt the
+      // old row, with its categories and splits, instead of adding a second copy.
+      const keptId = kept.take(accountId, txn);
+      if (keptId) {
+        const already = await prisma.transaction.findUnique({ where: { plaidTransactionId: txn.transaction_id } });
+        if (!already) {
+          await prisma.transaction.update({ where: { id: keptId }, data: { plaidTransactionId: txn.transaction_id } });
+        }
+      }
+
       await prisma.transaction.upsert({
         where: { plaidTransactionId: txn.transaction_id },
         create: {
@@ -81,6 +90,7 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
           name: txn.name,
           merchantName: txn.merchant_name ?? null,
           category: txn.personal_finance_category?.primary ?? txn.category?.[0] ?? null,
+          categoryDetailed: txn.personal_finance_category?.detailed ?? null,
           userCategory: matchRule(txn.name, txn.merchant_name ?? null),
           pending: txn.pending,
         },
@@ -90,6 +100,7 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
           name: txn.name,
           merchantName: txn.merchant_name ?? null,
           category: txn.personal_finance_category?.primary ?? txn.category?.[0] ?? null,
+          categoryDetailed: txn.personal_finance_category?.detailed ?? null,
           pending: txn.pending,
         },
       });
@@ -114,7 +125,7 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
 
 /**
  * Syncs every active item belonging to a user.
- * Used by the manual /api/transactions/sync endpoint and the cron job.
+ * Used by the manual /api/transactions/sync endpoint.
  */
 export async function syncAllItemsForUser(userId: string, decryptFn: (s: string) => string) {
   const items = await prisma.plaidItem.findMany({ where: { userId, status: "active" } });

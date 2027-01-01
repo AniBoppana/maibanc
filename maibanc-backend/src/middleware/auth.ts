@@ -10,7 +10,7 @@ declare global {
   }
 }
 
-export async function requireAuth(req: Request, res: Response, next: NextFunction) {
+export async function requireAuth(req: Request<any>, res: Response, next: NextFunction) {
   // ── Dev bypass ───────────────────────────────────────────────────────────────
   // In development, pass X-Dev-User-Id: user_xxx in the request header
   // to skip Clerk auth entirely. Never runs in production.

@@ -1,7 +1,7 @@
 import { usePlaidLink } from 'react-plaid-link';
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
-import api from '../api';
+import api, { describeError } from '../api';
 import { useStamp } from '../useStamp';
 import ImportPanel from './ImportPanel';
 
@@ -61,7 +61,7 @@ const ERROR_MESSAGES = {
 // (see backend routes/imports.ts) — it has no real Plaid connection to
 // reconnect, so it should never show the "needs attention" treatment.
 function needsReconnect(item) {
-  return item.status !== 'active' && item.status !== 'manual';
+  return !['active', 'manual', 'disconnected'].includes(item.status);
 }
 
 function reconnectMessage(item) {
@@ -102,6 +102,54 @@ function ReconnectButton({ itemId, onReconnected }) {
   );
 }
 
+// Asks before removing anything. Keeping history is the safe default; a bank
+// that's already unlinked (or was only ever file imports) can only be deleted.
+function RemoveBank({ item, mutation }) {
+  const [asking, setAsking] = useState(false);
+  const linked = item.status !== 'manual' && item.status !== 'disconnected';
+  const remove = (history) =>
+    mutation.mutate({ itemId: item.id, history }, { onSuccess: () => setAsking(false) });
+
+  if (!asking) {
+    return (
+      <button
+        onClick={() => setAsking(true)}
+        className="font-body text-[12px] font-semibold text-negative hover:underline"
+      >
+        {linked ? 'Disconnect' : 'Delete history'}
+      </button>
+    );
+  }
+
+  return (
+    <div role="group" aria-label={`Remove ${item.institutionName}`} className="max-w-sm text-right font-body text-[12px] text-charcoal">
+      <p className="mb-2">
+        {linked
+          ? 'Keep the transactions already downloaded? If you keep them, they stay in your reports.'
+          : 'Permanently delete these accounts and all their transactions? This cannot be undone.'}
+      </p>
+      <div className="flex flex-wrap justify-end gap-3">
+        {linked && (
+          <button onClick={() => remove('keep')} disabled={mutation.isPending} className="mc-btn-secondary text-[12px]">
+            Disconnect, keep history
+          </button>
+        )}
+        <button
+          onClick={() => remove('delete')}
+          disabled={mutation.isPending}
+          className="font-semibold text-negative hover:underline disabled:opacity-50"
+        >
+          {linked ? 'Disconnect and delete history' : 'Delete permanently'}
+        </button>
+        <button onClick={() => setAsking(false)} className="text-charcoal-soft hover:underline">
+          Cancel
+        </button>
+      </div>
+      {mutation.isError && <p className="mt-2 text-negative">{describeError(mutation.error, 'That did not work.')}</p>}
+    </div>
+  );
+}
+
 // Plaid's OAuth institutions (Fidelity, many large brokerages) navigate the
 // whole tab away to the bank's real login page, then back to our
 // PLAID_REDIRECT_URI with ?oauth_state_id=... appended. Resuming that flow
@@ -117,7 +165,7 @@ export default function ConnectBank() {
     isOAuthReturn ? sessionStorage.getItem(LINK_TOKEN_KEY) : null
   );
 
-  const { data: fetchedToken } = useQuery({
+  const { data: fetchedToken, error: linkTokenError } = useQuery({
     queryKey: ['linkToken'],
     queryFn: async () => (await api.post('/api/plaid/link-token')).data.linkToken,
     enabled: !isOAuthReturn,
@@ -130,7 +178,7 @@ export default function ConnectBank() {
     }
   }, [fetchedToken]);
 
-  const { data: items, isLoading } = useQuery({
+  const { data: items, isLoading, error: itemsError } = useQuery({
     queryKey: ['plaidItems'],
     queryFn: async () => (await api.get('/api/plaid/items')).data?.items || [],
   });
@@ -152,11 +200,11 @@ export default function ConnectBank() {
   });
 
   const deleteItem = useMutation({
-    mutationFn: async (itemId) => api.delete(`/api/plaid/items/${itemId}`),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ['plaidItems'] });
-      queryClient.invalidateQueries({ queryKey: ['accounts'] });
-      showStamp('Disconnected');
+    mutationFn: async ({ itemId, history }) => api.delete(`/api/plaid/items/${itemId}`, { params: { history } }),
+    onSuccess: (_res, { history }) => {
+      // Balances, budgets, reports and net worth can all change.
+      queryClient.invalidateQueries();
+      showStamp(history === 'delete' ? 'Deleted' : 'Disconnected');
     },
   });
 
@@ -211,17 +259,30 @@ export default function ConnectBank() {
         {exchangeToken.isPending ? 'Connecting…' : 'Link an Account'}
       </button>
 
+      {linkTokenError && (
+        <div className="-mt-6 mb-10 max-w-md rounded-xl border border-negative/30 bg-coral-soft p-4 font-body text-[13px] text-negative">
+          {describeError(linkTokenError, 'Bank linking is unavailable right now.')}
+        </div>
+      )}
+
       <h2 className="mb-3 font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
         Connected Institutions
       </h2>
       {isLoading ? (
         <p className="font-body text-[13px] text-charcoal-soft">Loading…</p>
+      ) : itemsError ? (
+        <p className="mb-10 font-body text-[13px] text-negative">Couldn't load your connected accounts.</p>
       ) : items?.length > 0 ? (
         <div className="mb-10 space-y-4">
           {items.map((item) => (
             <div key={item.id} className="mc-card p-5">
               <div className="mb-3 flex items-center justify-between">
-                <div className="font-display text-[15px] font-bold text-charcoal">{item.institutionName}</div>
+                <div className="font-display text-[15px] font-bold text-charcoal">
+                  {item.institutionName}
+                  {item.status === 'disconnected' && (
+                    <span className="ml-2 font-body text-[12px] font-normal text-charcoal-soft">Disconnected, history kept</span>
+                  )}
+                </div>
                 <div className="flex items-center gap-4">
                   {needsReconnect(item) && (
                     <ReconnectButton
@@ -232,13 +293,7 @@ export default function ConnectBank() {
                       }}
                     />
                   )}
-                  <button
-                    onClick={() => deleteItem.mutate(item.id)}
-                    disabled={deleteItem.isPending}
-                    className="font-body text-[12px] font-semibold text-negative hover:underline"
-                  >
-                    Disconnect
-                  </button>
+                  <RemoveBank item={item} mutation={deleteItem} />
                 </div>
               </div>
               {needsReconnect(item) && (
@@ -264,7 +319,9 @@ export default function ConnectBank() {
                         />
                       </td>
                       <td className="mc-tnum font-body text-[13px] text-charcoal-soft">
-                        ${(a.currentBalance ?? 0).toLocaleString('en-US', { maximumFractionDigits: 2 })}
+                        {a.currentBalance == null
+                          ? '—'
+                          : `$${a.currentBalance.toLocaleString('en-US', { maximumFractionDigits: 2 })}`}
                       </td>
                       <td className="text-right">
                         <button

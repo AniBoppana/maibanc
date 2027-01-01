@@ -86,7 +86,9 @@ export default function TaxReport() {
           <h2 className="mb-1 font-display text-[15px] font-bold text-charcoal">Estimated Quarterly Tax</h2>
           <p className="mb-4 font-body text-[12px] text-charcoal-soft">
             Federal (2026 IRS brackets, single filer) + California (FTB, latest published thresholds),
-            projected from this year's BUSINESS-tagged spend annualized. This is an estimate, not filing advice.
+            projected from this year's business income ({money(data.businessIncome)}) minus expenses (
+            {money(data.businessExpenses)}). Uses business accounts and anything tagged Business. This is an
+            estimate, not filing advice.
           </p>
           <div className="grid grid-cols-2 gap-4 sm:grid-cols-5">
             {[

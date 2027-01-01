@@ -41,4 +41,16 @@ api.interceptors.request.use(async (config) => {
   return config;
 });
 
+/**
+ * The message to show for a failed request. Our API always answers errors with
+ * `{ error: string }`, so anything else (no response, a proxy's 404/502 page)
+ * means the request never reached it — which isn't the user's file's fault.
+ */
+export function describeError(err, fallback) {
+  const message = err?.response?.data?.error;
+  if (typeof message === 'string') return message;
+  if (message) return fallback; // field-level validation details
+  return "We can't reach the Maibanc server right now. Nothing is wrong with your file or bank; please try again in a few minutes.";
+}
+
 export default api;

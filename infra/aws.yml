@@ -1,0 +1,528 @@
+AWSTemplateFormatVersion: "2010-09-09"
+Description: >-
+  Maibanc on AWS - web app on S3 and CloudFront, API and jobs on Lambda, PostgreSQL on RDS.
+  Only the database has a fixed cost; the rest stays within always-free limits at low use.
+
+Parameters:
+  Domain: { Type: String, Default: maibanc.app }
+  CertificateArn:
+    Type: String
+    Description: Certificate for the domain and *.domain. CloudFront needs it to be in us-east-1.
+  AlertEmail: { Type: String }
+  DailyJob:
+    Type: String
+    AllowedValues: [ENABLED, DISABLED]
+    Default: DISABLED
+    Description: Turn on once the database is migrated and the API is live.
+  AccountBudgetUsd: { Type: Number, Default: 20, Description: Email when this AWS account is heading past this in a month. }
+  ShutoffUsd: { Type: Number, Default: 1, Description: Turn the site off when costs other than the database pass this in a month. }
+  GitHubRepo: { Type: String, Default: AniBoppana/maibanc }
+  PlaidEnv: { Type: String, Default: production }
+  PlaidRedirectUri: { Type: String, Default: "" }
+
+Resources:
+  # Private network. Nothing here can be reached from the internet. The app gets
+  # out over IPv6, which is free; the usual NAT gateway costs over $30 a month.
+  Vpc:
+    Type: AWS::EC2::VPC
+    Properties: { CidrBlock: 10.0.0.0/16, EnableDnsHostnames: true, Tags: [{ Key: Name, Value: maibanc }] }
+  VpcIpv6:
+    Type: AWS::EC2::VPCCidrBlock
+    Properties: { VpcId: !Ref Vpc, AmazonProvidedIpv6CidrBlock: true }
+  PrivateA:
+    Type: AWS::EC2::Subnet
+    DependsOn: VpcIpv6
+    Properties: { VpcId: !Ref Vpc, CidrBlock: 10.0.0.0/24, Ipv6CidrBlock: !Select [0, !Cidr [!Select [0, !GetAtt Vpc.Ipv6CidrBlocks], 2, 64]], AvailabilityZone: !Select [0, !GetAZs ""] }
+  PrivateB:
+    Type: AWS::EC2::Subnet
+    DependsOn: VpcIpv6
+    Properties: { VpcId: !Ref Vpc, CidrBlock: 10.0.1.0/24, Ipv6CidrBlock: !Select [1, !Cidr [!Select [0, !GetAtt Vpc.Ipv6CidrBlocks], 2, 64]], AvailabilityZone: !Select [1, !GetAZs ""] }
+  OutboundOnly: { Type: AWS::EC2::EgressOnlyInternetGateway, Properties: { VpcId: !Ref Vpc } }
+  Routes: { Type: AWS::EC2::RouteTable, Properties: { VpcId: !Ref Vpc } }
+  OutboundRoute:
+    Type: AWS::EC2::Route
+    Properties: { RouteTableId: !Ref Routes, DestinationIpv6CidrBlock: "::/0", EgressOnlyInternetGatewayId: !Ref OutboundOnly }
+  RoutesA: { Type: AWS::EC2::SubnetRouteTableAssociation, Properties: { SubnetId: !Ref PrivateA, RouteTableId: !Ref Routes } }
+  RoutesB: { Type: AWS::EC2::SubnetRouteTableAssociation, Properties: { SubnetId: !Ref PrivateB, RouteTableId: !Ref Routes } }
+  S3Endpoint: # the free kind
+    Type: AWS::EC2::VPCEndpoint
+    Properties: { VpcId: !Ref Vpc, ServiceName: !Sub "com.amazonaws.${AWS::Region}.s3", VpcEndpointType: Gateway, RouteTableIds: [!Ref Routes] }
+  AppSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Maibanc API and jobs
+      VpcId: !Ref Vpc
+      SecurityGroupEgress: [{ IpProtocol: "-1", CidrIp: 0.0.0.0/0 }, { IpProtocol: "-1", CidrIpv6: "::/0" }]
+  DatabaseSg:
+    Type: AWS::EC2::SecurityGroup
+    Properties:
+      GroupDescription: Maibanc database, reachable only from the app
+      VpcId: !Ref Vpc
+      SecurityGroupIngress: [{ IpProtocol: tcp, FromPort: 5432, ToPort: 5432, SourceSecurityGroupId: !Ref AppSg }]
+
+  DatabaseSubnets:
+    Type: AWS::RDS::DBSubnetGroup
+    Properties: { DBSubnetGroupDescription: Maibanc database, SubnetIds: [!Ref PrivateA, !Ref PrivateB] }
+  Database:
+    Type: AWS::RDS::DBInstance
+    DeletionPolicy: Snapshot
+    UpdateReplacePolicy: Snapshot
+    Properties:
+      Engine: postgres
+      EngineVersion: "18"
+      DBInstanceClass: db.t4g.micro
+      AllocatedStorage: "20" # fixed: it does not grow, so neither does the bill
+      StorageType: gp3
+      StorageEncrypted: true
+      MultiAZ: false
+      PubliclyAccessible: false
+      DBName: maibanc
+      MasterUsername: maibanc
+      MasterUserPassword: "{{resolve:ssm-secure:/maibanc/DATABASE_PASSWORD}}"
+      DBSubnetGroupName: !Ref DatabaseSubnets
+      VPCSecurityGroups: [!Ref DatabaseSg]
+      BackupRetentionPeriod: 14
+      CopyTagsToSnapshot: true
+      DeletionProtection: true
+      AutoMinorVersionUpgrade: true
+
+  # API and jobs. Settings are read from Parameter Store (/maibanc/...), which
+  # is free; the first release replaces the placeholder code.
+  Logs: { Type: AWS::Logs::LogGroup, Properties: { LogGroupName: /maibanc, RetentionInDays: 30 } }
+  ApiRole:
+    Type: AWS::IAM::Role
+    Properties:
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"]
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: app
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt Logs.Arn }
+              - { Effect: Allow, Action: ssm:GetParametersByPath, Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/maibanc" }
+              - { Effect: Allow, Action: lambda:InvokeFunction, Resource: !GetAtt PlaidRelay.Arn }
+  JobsRole:
+    Type: AWS::IAM::Role
+    Properties:
+      ManagedPolicyArns: [!Sub "arn:${AWS::Partition}:iam::aws:policy/service-role/AWSLambdaVPCAccessExecutionRole"]
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: app
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt Logs.Arn }
+              - { Effect: Allow, Action: ssm:GetParametersByPath, Resource: !Sub "arn:${AWS::Partition}:ssm:${AWS::Region}:${AWS::AccountId}:parameter/maibanc" }
+              - { Effect: Allow, Action: lambda:InvokeFunction, Resource: !GetAtt PlaidRelay.Arn }
+              - { Effect: Allow, Action: [s3:PutObject, s3:GetObject], Resource: !Sub "${Backups.Arn}/*" }
+
+  Api:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: maibanc-api
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: index.api
+      Role: !GetAtt ApiRole.Arn
+      MemorySize: 1024
+      Timeout: 60
+      ReservedConcurrentExecutions: 20 # the most requests served at once, which also limits cost
+      VpcConfig: { SubnetIds: [!Ref PrivateA, !Ref PrivateB], SecurityGroupIds: [!Ref AppSg], Ipv6AllowedForDualStack: true }
+      LoggingConfig: { LogGroup: !Ref Logs }
+      Code: { ZipFile: "exports.api = async () => ({ statusCode: 503, body: 'Not deployed yet' });" }
+      Environment:
+        Variables:
+          NODE_ENV: production
+          NODE_OPTIONS: --dns-result-order=ipv6first
+          PARAMETER_PATH: /maibanc
+          DB_HOST: !GetAtt Database.Endpoint.Address
+          PLAID_RELAY_FUNCTION: !Ref PlaidRelay
+          ALLOWED_ORIGINS: !Sub "https://www.${Domain}"
+          PLAID_ENV: !Ref PlaidEnv
+          PLAID_CLIENT_NAME: Maibanc
+          PLAID_WEBHOOK_URL: !Sub "https://api.${Domain}/api/plaid/webhook"
+          PLAID_REDIRECT_URI: !Ref PlaidRedirectUri
+  # Public like any web server; the app itself checks every request's sign-in.
+  ApiUrl:
+    Type: AWS::Lambda::Url
+    Properties: { TargetFunctionArn: !GetAtt Api.Arn, AuthType: NONE }
+  ApiUrlAccess:
+    Type: AWS::Lambda::Permission
+    Properties: { FunctionName: !Ref Api, Action: "lambda:InvokeFunctionUrl", Principal: "*", FunctionUrlAuthType: NONE }
+  ApiInvokeAccess:
+    Type: AWS::Lambda::Permission
+    Properties: { FunctionName: !Ref Api, Action: "lambda:InvokeFunction", Principal: "*", InvokedViaFunctionUrl: true }
+
+  Jobs:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: maibanc-jobs
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: index.job
+      Role: !GetAtt JobsRole.Arn
+      MemorySize: 1024
+      Timeout: 900
+      ReservedConcurrentExecutions: 1
+      VpcConfig: { SubnetIds: [!Ref PrivateA, !Ref PrivateB], SecurityGroupIds: [!Ref AppSg], Ipv6AllowedForDualStack: true }
+      LoggingConfig: { LogGroup: !Ref Logs }
+      Code: { ZipFile: "exports.job = async () => { throw new Error('Not deployed yet'); };" }
+      Environment:
+        Variables:
+          NODE_ENV: production
+          NODE_OPTIONS: --dns-result-order=ipv6first
+          PARAMETER_PATH: /maibanc
+          DB_HOST: !GetAtt Database.Endpoint.Address
+          PLAID_RELAY_FUNCTION: !Ref PlaidRelay
+          PLAID_ENV: !Ref PlaidEnv
+          PLAID_CLIENT_NAME: Maibanc
+          PLAID_WEBHOOK_URL: !Sub "https://api.${Domain}/api/plaid/webhook"
+          BACKUP_BUCKET: !Ref Backups
+  # Plaid has no IPv6 address, so its calls leave from here, outside the private network.
+  RelayRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: logs
+          PolicyDocument: { Statement: [{ Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt Logs.Arn }] }
+  PlaidRelay:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: maibanc-plaid-relay
+      Runtime: nodejs24.x
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !GetAtt RelayRole.Arn
+      MemorySize: 256
+      Timeout: 60
+      ReservedConcurrentExecutions: 20
+      LoggingConfig: { LogGroup: !Ref Logs }
+      Environment: { Variables: { PLAID_HOST: !Sub "https://${PlaidEnv}.plaid.com" } }
+      Code:
+        ZipFile: |
+          const SKIP = ["host", "content-length", "connection", "accept-encoding"];
+          exports.handler = async ({ path, headers, body }) => {
+            const url = new URL(process.env.PLAID_HOST);
+            url.pathname = path; // never changes the host
+            const kept = Object.entries(headers).filter(([k, v]) => v != null && !SKIP.includes(k.toLowerCase()));
+            const res = await fetch(url, { method: "POST", headers: Object.fromEntries(kept), body, redirect: "error" });
+            return {
+              status: res.status,
+              headers: { "content-type": res.headers.get("content-type") ?? "" },
+              body: Buffer.from(await res.arrayBuffer()).toString("base64"),
+            };
+          };
+  JobsRetry:
+    Type: AWS::Lambda::EventInvokeConfig
+    Properties: { FunctionName: !Ref Jobs, Qualifier: $LATEST, MaximumRetryAttempts: 0 }
+  SchedulerRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: scheduler.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: run-jobs
+          PolicyDocument: { Statement: [{ Effect: Allow, Action: lambda:InvokeFunction, Resource: !GetAtt Jobs.Arn }] }
+  DailySchedule:
+    Type: AWS::Scheduler::Schedule
+    Properties:
+      Description: Back up the database, refresh linked banks and record balances
+      ScheduleExpression: cron(0 9 * * ? *)
+      State: !Ref DailyJob
+      FlexibleTimeWindow: { Mode: "OFF" }
+      Target: { Arn: !GetAtt Jobs.Arn, RoleArn: !GetAtt SchedulerRole.Arn, Input: '{"job":"daily"}' }
+  Backups:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Properties:
+      BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 } }] }
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+      LifecycleConfiguration: { Rules: [{ Status: Enabled, ExpirationInDays: 30 }] }
+
+  ApiDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Maibanc API
+        Aliases: [!Sub "api.${Domain}"]
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        ViewerCertificate: { AcmCertificateArn: !Ref CertificateArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+        Origins:
+          - Id: api
+            DomainName: !Select [2, !Split ["/", !GetAtt ApiUrl.FunctionUrl]]
+            CustomOriginConfig: { OriginProtocolPolicy: https-only, OriginSSLProtocols: [TLSv1.2], OriginReadTimeout: 60 }
+        DefaultCacheBehavior:
+          TargetOriginId: api
+          ViewerProtocolPolicy: https-only
+          AllowedMethods: [GET, HEAD, OPTIONS, PUT, PATCH, POST, DELETE]
+          Compress: true
+          CachePolicyId: 4135ea2d-6df8-44a3-9df3-4b5a84be39ad # AWS managed: CachingDisabled
+          OriginRequestPolicyId: b689b0a8-53d0-40ab-baf2-68738e2966ac # AWS managed: AllViewerExceptHostHeader
+
+  # Web app
+  WebBucket:
+    Type: AWS::S3::Bucket
+    Properties:
+      BucketEncryption: { ServerSideEncryptionConfiguration: [{ ServerSideEncryptionByDefault: { SSEAlgorithm: AES256 } }] }
+      PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
+  WebAccess:
+    Type: AWS::CloudFront::OriginAccessControl
+    Properties:
+      OriginAccessControlConfig: { Name: maibanc-web, OriginAccessControlOriginType: s3, SigningBehavior: always, SigningProtocol: sigv4 }
+  WebRedirect:
+    Type: AWS::CloudFront::Function
+    Properties:
+      Name: maibanc-www-redirect
+      AutoPublish: true
+      FunctionConfig: { Comment: Send the bare domain to www, Runtime: cloudfront-js-2.0 }
+      FunctionCode: !Sub |
+        function handler(event) {
+          var r = event.request;
+          if (r.headers.host && r.headers.host.value === '${Domain}') {
+            return { statusCode: 308, headers: { location: { value: 'https://www.${Domain}' + r.uri } } };
+          }
+          return r;
+        }
+  WebDistribution:
+    Type: AWS::CloudFront::Distribution
+    Properties:
+      DistributionConfig:
+        Enabled: true
+        Comment: Maibanc web app
+        Aliases: [!Ref Domain, !Sub "www.${Domain}"]
+        DefaultRootObject: index.html
+        HttpVersion: http2and3
+        PriceClass: PriceClass_100
+        ViewerCertificate: { AcmCertificateArn: !Ref CertificateArn, SslSupportMethod: sni-only, MinimumProtocolVersion: TLSv1.2_2021 }
+        Origins:
+          - Id: web
+            DomainName: !GetAtt WebBucket.RegionalDomainName
+            OriginAccessControlId: !GetAtt WebAccess.Id
+            S3OriginConfig: { OriginAccessIdentity: "" }
+        DefaultCacheBehavior:
+          TargetOriginId: web
+          ViewerProtocolPolicy: redirect-to-https
+          Compress: true
+          CachePolicyId: 658327ea-f89d-4fab-a63d-7e88639e58f6 # AWS managed: CachingOptimized
+          ResponseHeadersPolicyId: 67f7725c-6f97-4210-82d7-5512b31e9d03 # AWS managed: SecurityHeadersPolicy
+          FunctionAssociations: [{ EventType: viewer-request, FunctionARN: !GetAtt WebRedirect.FunctionARN }]
+  WebBucketPolicy:
+    Type: AWS::S3::BucketPolicy
+    Properties:
+      Bucket: !Ref WebBucket
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: cloudfront.amazonaws.com }
+            Action: s3:GetObject
+            Resource: !Sub "${WebBucket.Arn}/*"
+            Condition: { StringEquals: { "AWS:SourceArn": !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}" } }
+
+  # Alerts that only send email
+  Alerts:
+    Type: AWS::SNS::Topic
+    Properties: { Subscription: [{ Protocol: email, Endpoint: !Ref AlertEmail }] }
+  ApiErrorAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The API is returning server errors
+      Namespace: AWS/Lambda
+      MetricName: Url5xxCount
+      Dimensions: [{ Name: FunctionName, Value: !Ref Api }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 5
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Alerts]
+  JobFailedAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: The daily backup or bank refresh failed
+      Namespace: AWS/Lambda
+      MetricName: Errors
+      Dimensions: [{ Name: FunctionName, Value: !Ref Jobs }]
+      Statistic: Sum
+      Period: 300
+      EvaluationPeriods: 1
+      Threshold: 1
+      ComparisonOperator: GreaterThanOrEqualToThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Alerts]
+
+  DatabaseStorageAlarm:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Database has less than 3 GB free
+      Namespace: AWS/RDS
+      MetricName: FreeStorageSpace
+      Dimensions: [{ Name: DBInstanceIdentifier, Value: !Ref Database }]
+      Statistic: Minimum
+      Period: 300
+      EvaluationPeriods: 3
+      Threshold: 3000000000
+      ComparisonOperator: LessThanThreshold
+      AlarmActions: [!Ref Alerts]
+  AccountBudget:
+    Type: AWS::Budgets::Budget
+    Properties:
+      Budget:
+        BudgetName: maibanc-monthly
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref AccountBudgetUsd, Unit: USD }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+        - Notification: { NotificationType: FORECASTED, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: EMAIL, Address: !Ref AlertEmail }]
+
+  # Spending shutoff. Billing data lags by up to a day, so usage far beyond a
+  # small site's trips it within the hour; actual cost is the second trigger.
+  # Either one stops the API and jobs and takes both addresses offline.
+  Shutoff:
+    Type: AWS::SNS::Topic
+    Properties:
+      Subscription: [{ Protocol: email, Endpoint: !Ref AlertEmail }, { Protocol: lambda, Endpoint: !GetAtt ShutoffFunction.Arn }]
+  ShutoffPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref Shutoff]
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: [cloudwatch.amazonaws.com, budgets.amazonaws.com] }
+            Action: sns:Publish
+            Resource: !Ref Shutoff
+            Condition: { StringEquals: { "AWS:SourceAccount": !Ref "AWS::AccountId" } }
+  ShutoffRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: sts:AssumeRole }]
+      Policies:
+        - PolicyName: shutoff
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: [logs:CreateLogStream, logs:PutLogEvents], Resource: !GetAtt Logs.Arn }
+              - { Effect: Allow, Action: lambda:PutFunctionConcurrency, Resource: [!GetAtt Api.Arn, !GetAtt Jobs.Arn] }
+              - Effect: Allow
+                Action: [cloudfront:GetDistributionConfig, cloudfront:UpdateDistribution]
+                Resource:
+                  - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}"
+                  - !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${ApiDistribution}"
+  ShutoffFunction:
+    Type: AWS::Lambda::Function
+    Properties:
+      FunctionName: maibanc-shutoff
+      Runtime: python3.13
+      Architectures: [arm64]
+      Handler: index.handler
+      Role: !GetAtt ShutoffRole.Arn
+      Timeout: 60
+      LoggingConfig: { LogGroup: !Ref Logs }
+      Environment:
+        Variables:
+          FUNCTIONS: !Sub "${Api},${Jobs}"
+          DISTRIBUTIONS: !Sub "${WebDistribution},${ApiDistribution}"
+      Code:
+        ZipFile: |
+          import boto3, os
+
+          def handler(event, context):
+              print("Shutting down:", event)
+              for name in os.environ["FUNCTIONS"].split(","):
+                  boto3.client("lambda").put_function_concurrency(FunctionName=name, ReservedConcurrentExecutions=0)
+              cloudfront = boto3.client("cloudfront")
+              for id in os.environ["DISTRIBUTIONS"].split(","):
+                  current = cloudfront.get_distribution_config(Id=id)
+                  config = current["DistributionConfig"]
+                  if config["Enabled"]:
+                      config["Enabled"] = False
+                      cloudfront.update_distribution(Id=id, IfMatch=current["ETag"], DistributionConfig=config)
+  ShutoffAccess:
+    Type: AWS::Lambda::Permission
+    Properties: { FunctionName: !Ref ShutoffFunction, Action: "lambda:InvokeFunction", Principal: sns.amazonaws.com, SourceArn: !Ref Shutoff }
+  TooManyRequests:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Over 20,000 API requests in an hour. Maibanc has been turned off to avoid charges.
+      Namespace: AWS/Lambda
+      MetricName: Invocations
+      Dimensions: [{ Name: FunctionName, Value: !Ref Api }]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 20000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Shutoff]
+  TooMuchCompute:
+    Type: AWS::CloudWatch::Alarm
+    Properties:
+      AlarmDescription: Over 10,000 seconds of API run time in an hour. Maibanc has been turned off to avoid charges.
+      Namespace: AWS/Lambda
+      MetricName: Duration
+      Dimensions: [{ Name: FunctionName, Value: !Ref Api }]
+      Statistic: Sum
+      Period: 3600
+      EvaluationPeriods: 1
+      Threshold: 10000000
+      ComparisonOperator: GreaterThanThreshold
+      TreatMissingData: notBreaching
+      AlarmActions: [!Ref Shutoff]
+  Budget:
+    Type: AWS::Budgets::Budget
+    DependsOn: ShutoffPolicy
+    Properties:
+      Budget:
+        BudgetName: maibanc-shutoff
+        BudgetType: COST
+        TimeUnit: MONTHLY
+        BudgetLimit: { Amount: !Ref ShutoffUsd, Unit: USD }
+        # Leaves out the database, whose price is fixed, and services Maibanc doesn't use.
+        CostFilters: { Service: [AWS Lambda, Amazon CloudFront, Amazon Simple Storage Service, AmazonCloudWatch] }
+      NotificationsWithSubscribers:
+        - Notification: { NotificationType: ACTUAL, ComparisonOperator: GREATER_THAN, Threshold: 100 }
+          Subscribers: [{ SubscriptionType: SNS, Address: !Ref Shutoff }]
+
+  # Lets the main branch's GitHub workflow deploy, without stored AWS keys.
+  GitHubOidc:
+    Type: AWS::IAM::OIDCProvider
+    Properties: { Url: https://token.actions.githubusercontent.com, ClientIdList: [sts.amazonaws.com] }
+  DeployRole:
+    Type: AWS::IAM::Role
+    Properties:
+      AssumeRolePolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Federated: !Ref GitHubOidc }
+            Action: sts:AssumeRoleWithWebIdentity
+            Condition:
+              StringEquals:
+                token.actions.githubusercontent.com:aud: sts.amazonaws.com
+                token.actions.githubusercontent.com:sub: !Sub "repo:${GitHubRepo}:ref:refs/heads/main"
+      Policies:
+        - PolicyName: deploy
+          PolicyDocument:
+            Statement:
+              - { Effect: Allow, Action: [lambda:UpdateFunctionCode, lambda:GetFunction], Resource: [!GetAtt Api.Arn, !GetAtt Jobs.Arn] }
+              - { Effect: Allow, Action: lambda:InvokeFunction, Resource: !GetAtt Jobs.Arn }
+              - { Effect: Allow, Action: s3:ListBucket, Resource: !GetAtt WebBucket.Arn }
+              - { Effect: Allow, Action: [s3:PutObject, s3:DeleteObject], Resource: !Sub "${WebBucket.Arn}/*" }
+              - { Effect: Allow, Action: cloudfront:CreateInvalidation, Resource: !Sub "arn:${AWS::Partition}:cloudfront::${AWS::AccountId}:distribution/${WebDistribution}" }
+
+Outputs:
+  ApiDnsTarget: { Description: Point api at this (CNAME), Value: !GetAtt ApiDistribution.DomainName }
+  WebDnsTarget: { Description: Point www (CNAME) and the bare domain (ANAME) at this, Value: !GetAtt WebDistribution.DomainName }
+  DeployRoleArn: { Description: GitHub variable AWS_DEPLOY_ROLE_ARN, Value: !GetAtt DeployRole.Arn }
+  WebBucketName: { Description: GitHub variable WEB_BUCKET, Value: !Ref WebBucket }
+  DistributionId: { Description: GitHub variable WEB_DISTRIBUTION_ID, Value: !Ref WebDistribution }
+  BackupBucketName: { Description: Daily database copies, Value: !Ref Backups }

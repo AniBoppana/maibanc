@@ -67,7 +67,7 @@ insightsRouter.post("/chat", requireAuth, async (req, res) => {
         where: { account: { item: { userId } }, date: { gte: new Date(Date.now() - 60 * 86_400_000) } },
         orderBy: { date: "desc" },
         take: 150,
-        select: { name: true, amount: true, date: true, category: true },
+        select: { name: true, amount: true, date: true, category: true, userCategory: true },
       }),
       prisma.budget.findMany({ where: { userId } }),
       getCategoryAverages(userId),
@@ -102,7 +102,7 @@ insightsRouter.post("/chat", requireAuth, async (req, res) => {
       name: t.name,
       amount: t.amount,
       date: t.date.toISOString().slice(0, 10),
-      category: t.category,
+      category: t.userCategory ?? t.category,
     })),
   };
 

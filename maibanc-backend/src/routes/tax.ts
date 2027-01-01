@@ -1,6 +1,7 @@
 import { Router } from "express";
 import { prisma } from "../db/client";
 import { requireAuth } from "../middleware/auth";
+import { businessEntries, loadLedger, totals } from "../services/ledger";
 import { estimateAnnualTax } from "../services/taxConstants";
 
 export const taxRouter = Router();
@@ -12,8 +13,8 @@ function yearRange(year: number) {
 /**
  * GET /api/tax/summary?year=2026
  * Year-to-date totals grouped by tax category, plus an estimated-tax
- * projection (federal + CA) based on this year's BUSINESS-tagged income
- * annualized to a full year.
+ * projection (federal + CA) based on this year's business income minus
+ * expenses, annualized to a full year.
  */
 taxRouter.get("/summary", requireAuth, async (req, res) => {
   const year = Number(req.query.year ?? new Date().getFullYear());
@@ -46,19 +47,18 @@ taxRouter.get("/summary", requireAuth, async (req, res) => {
 
   const now = new Date();
   const dayOfYear = Math.floor((now.getTime() - Date.UTC(year, 0, 1)) / 86_400_000) + 1;
-  const businessTotal = byCategory.get("BUSINESS")?.total ?? 0;
-  // Business-tagged spend is money OUT under Plaid's sign convention; net
-  // business income for a tax estimate isn't derivable from expense tags
-  // alone (no income-side tag exists yet), so annualize the business
-  // EXPENSE total as a stand-in "net earnings" figure for the estimator
-  // until Business P&L supplies a real income-vs-expense net.
-  const annualizedNet = year === now.getFullYear() && dayOfYear > 0
-    ? (businessTotal / dayOfYear) * 365
-    : businessTotal;
+  // Income minus expenses for the business: its accounts, plus anything tagged BUSINESS elsewhere.
+  const { gte, lt } = yearRange(year);
+  const business = totals(
+    businessEntries(await loadLedger(req.userId!, { from: gte, to: new Date(lt.getTime() - 1) }))
+  );
+  const annualizedNet = year === now.getFullYear() ? (business.net / dayOfYear) * 365 : business.net;
 
   res.json({
     year,
     summary,
+    businessIncome: business.income,
+    businessExpenses: business.expenses,
     estimatedTax: estimateAnnualTax(annualizedNet),
   });
 });

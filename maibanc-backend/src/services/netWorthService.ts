@@ -37,7 +37,7 @@ export async function takeDailySnapshot(userId: string) {
  */
 export async function getNetWorthHistory(userId: string, days = 365) {
   const accounts = await prisma.account.findMany({
-    where: { item: { userId } },
+    where: { item: { userId, status: { not: "disconnected" } } },
     include: { snapshots: true },
   });
 

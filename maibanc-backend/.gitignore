@@ -2,3 +2,6 @@ node_modules/
 dist/
 .env
 *.log
+lambda-build/
+api.zip
+jobs.zip

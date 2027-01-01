@@ -1,0 +1,20 @@
+name: Uptime check
+
+# A failed run emails whoever last edited this schedule (GitHub's default).
+# Runs can start several minutes late; use a dedicated monitor for faster alerts.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+jobs:
+  smoke:
+    if: vars.AWS_DEPLOY_ROLE_ARN != '' # quiet until the site is on AWS
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./scripts/smoke-check.sh

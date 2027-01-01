@@ -5,6 +5,7 @@ import { encrypt, decrypt } from "../services/encryption";
 import { prisma } from "../db/client";
 import { requireAuth } from "../middleware/auth";
 import { syncTransactionsForItem } from "../services/transactionSync";
+import { disconnectKeepingHistory, saveLinkedAccounts } from "../services/bankConnections";
 import { syncInvestmentsForItem } from "../services/investmentsSync";
 import { verifyPlaidWebhook } from "../services/plaidWebhookVerify";
 
@@ -115,24 +116,7 @@ plaidRouter.post("/exchange-public-token", requireAuth, async (req, res) => {
     });
 
     const accountsResp = await plaidClient.accountsGet({ access_token: accessToken });
-    await Promise.all(
-      accountsResp.data.accounts.map((acct) =>
-        prisma.account.create({
-          data: {
-            plaidAccountId: acct.account_id,
-            itemId: item.id,
-            name: acct.name,
-            officialName: acct.official_name ?? null,
-            type: acct.type,
-            subtype: acct.subtype ?? null,
-            mask: acct.mask ?? null,
-            currentBalance: acct.balances.current ?? null,
-            availableBalance: acct.balances.available ?? null,
-            isoCurrencyCode: acct.balances.iso_currency_code ?? "USD",
-          },
-        })
-      )
-    );
+    await saveLinkedAccounts(req.userId!, item.id, institutionId, accountsResp.data.accounts);
 
     // A freshly linked real (non-sandbox) institution often hasn't finished
     // Plaid's own background historical pull yet — /transactions/sync can
@@ -195,8 +179,10 @@ plaidRouter.get("/items", requireAuth, async (req, res) => {
 });
 
 /**
- * DELETE /api/plaid/items/:id
- * Disconnects a bank by removing the item and revoking the Plaid access token.
+ * DELETE /api/plaid/items/:id?history=keep|delete
+ * Revokes the bank connection. History is kept unless deletion is asked for
+ * explicitly; for file imports and already disconnected banks, which have no
+ * connection left to revoke, deletion is the only thing this can do.
  */
 plaidRouter.delete("/items/:id", requireAuth, async (req, res) => {
   const item = await prisma.plaidItem.findUnique({ where: { id: req.params.id } });
@@ -204,12 +190,23 @@ plaidRouter.delete("/items/:id", requireAuth, async (req, res) => {
     res.status(404).json({ error: "Item not found." });
     return;
   }
-  try {
-    await plaidClient.itemRemove({ access_token: decrypt(item.accessToken) });
-  } catch {
-    // Proceed with local deletion even if Plaid revocation fails
+  const linked = item.status !== "manual" && item.status !== "disconnected";
+  const deleteHistory = req.query.history === "delete";
+  if (!linked && !deleteHistory) {
+    res.status(400).json({ error: "This account is not linked to a bank. Its history can only be deleted." });
+    return;
   }
-  await prisma.plaidItem.delete({ where: { id: req.params.id } });
+
+  if (linked) {
+    try {
+      await plaidClient.itemRemove({ access_token: decrypt(item.accessToken) });
+    } catch (err: any) {
+      // Proceed locally even if Plaid revocation fails
+      console.error(`Plaid item removal failed for item ${item.id}:`, err?.response?.data ?? err);
+    }
+  }
+  if (deleteHistory) await prisma.plaidItem.delete({ where: { id: item.id } });
+  else await disconnectKeepingHistory(item.id);
   res.status(204).send();
 });
 
@@ -276,6 +273,7 @@ plaidRouter.post("/webhook", async (req, res) => {
     res.sendStatus(200);
   } catch (err) {
     console.error("Webhook handling error:", err);
-    res.sendStatus(200); // Always ack — log and fix rather than trigger retries
+    // Plaid retries anything other than a 200, and every step above is safe to repeat.
+    res.sendStatus(500);
   }
 });

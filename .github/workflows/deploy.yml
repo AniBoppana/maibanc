@@ -1,0 +1,59 @@
+name: Deploy to AWS
+
+# Does nothing until the variables from infra/README.md are set.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch: {}
+
+concurrency: { group: deploy, cancel-in-progress: false }
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: vars.AWS_DEPLOY_ROLE_ARN != ''
+    uses: ./.github/workflows/ci.yml
+
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions: { contents: read, id-token: write }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm, cache-dependency-path: "*/package-lock.json" }
+      - uses: aws-actions/configure-aws-credentials@v4
+        with: { role-to-assume: "${{ vars.AWS_DEPLOY_ROLE_ARN }}", aws-region: us-west-2 }
+
+      - name: Build the API
+        working-directory: maibanc-backend
+        run: npm ci && npm run package
+      - name: Update the database, then release the API
+        run: |
+          release() {
+            aws lambda update-function-code --function-name "maibanc-$1" --zip-file "fileb://maibanc-backend/$1.zip" --query LastUpdateStatus
+            aws lambda wait function-updated-v2 --function-name "maibanc-$1"
+          }
+          release jobs
+          aws lambda invoke --function-name maibanc-jobs --cli-read-timeout 900 --cli-binary-format raw-in-base64-out \
+            --payload '{"job":"migrate"}' out.json | tee result.json
+          cat out.json
+          ! grep -q FunctionError result.json
+          release api
+          curl -fsS --retry 5 --retry-delay 3 --retry-all-errors https://api.maibanc.app/health
+
+      - name: Build and publish the web app
+        working-directory: maibanc-frontend
+        env:
+          VITE_API_BASE_URL: https://api.maibanc.app
+          VITE_CLERK_PUBLISHABLE_KEY: ${{ vars.VITE_CLERK_PUBLISHABLE_KEY }}
+        run: |
+          npm ci
+          npm run build
+          # Hashed files first and never deleted here, so open tabs keep working; index.html last, uncached.
+          aws s3 sync dist "s3://${{ vars.WEB_BUCKET }}" --exclude index.html --cache-control "public,max-age=86400"
+          aws s3 cp dist/index.html "s3://${{ vars.WEB_BUCKET }}/index.html" --cache-control no-cache
+          aws cloudfront create-invalidation --distribution-id "${{ vars.WEB_DISTRIBUTION_ID }}" --paths "/index.html" "/" --query Invalidation.Status

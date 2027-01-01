@@ -1,4 +1,5 @@
 import { prisma } from "../db/client";
+import { businessEntries, loadLedger, monthlyTotals, round2, sumAmounts, totals, totalsByCategory } from "./ledger";
 import { estimateAnnualTax } from "./taxConstants";
 
 export type ReportFilter = { from?: Date; to?: Date; accountIds?: string[] };
@@ -22,117 +23,50 @@ function dateScope(filter: ReportFilter) {
 
 function monthsBetween(from?: Date, to?: Date): number {
   if (!from || !to) return 12;
-  const months = (to.getFullYear() - from.getFullYear()) * 12 + (to.getMonth() - from.getMonth()) + 1;
+  const months = (to.getUTCFullYear() - from.getUTCFullYear()) * 12 + (to.getUTCMonth() - from.getUTCMonth()) + 1;
   return Math.max(1, months);
 }
 
-/** Effective category (manual override / split, falling back to Plaid's raw category), scoped to a date range and account set. */
-async function effectiveAmounts(userId: string, filter: ReportFilter, amountFilter: "spend" | "income" | "all") {
-  const transactions = await prisma.transaction.findMany({
-    where: {
-      account: accountScope(userId, filter),
-      pending: false,
-      ...(amountFilter === "spend" ? { amount: { gt: 0 } } : amountFilter === "income" ? { amount: { lt: 0 } } : {}),
-      ...dateScope(filter),
-    },
-    select: {
-      amount: true,
-      date: true,
-      category: true,
-      userCategory: true,
-      splits: { select: { category: true, amount: true } },
-    },
-  });
-
-  const rows: { category: string; amount: number; date: Date }[] = [];
-  for (const t of transactions) {
-    if (t.splits.length > 0) {
-      for (const s of t.splits) rows.push({ category: s.category, amount: s.amount, date: t.date });
-    } else {
-      rows.push({ category: t.userCategory ?? t.category ?? "Uncategorized", amount: t.amount, date: t.date });
-    }
-  }
-  return rows;
-}
-
-/** Cash Flow: income vs. expenses per month over the range. */
+/** Cash Flow: income vs. expenses per month over the range. Transfers are reported separately, never as either. */
 export async function cashFlowReport(userId: string, filter: ReportFilter) {
-  const transactions = await prisma.transaction.findMany({
-    where: { account: accountScope(userId, filter), pending: false, ...dateScope(filter) },
-    select: { amount: true, date: true },
-  });
-
-  const byMonth = new Map<string, { income: number; expenses: number }>();
-  for (const t of transactions) {
-    const key = t.date.toISOString().slice(0, 7);
-    const entry = byMonth.get(key) ?? { income: 0, expenses: 0 };
-    if (t.amount < 0) entry.income += -t.amount;
-    else entry.expenses += t.amount;
-    byMonth.set(key, entry);
-  }
-
-  const monthly = Array.from(byMonth.entries())
-    .map(([month, { income, expenses }]) => ({
-      month,
-      income: Math.round(income * 100) / 100,
-      expenses: Math.round(expenses * 100) / 100,
-      net: Math.round((income - expenses) * 100) / 100,
-    }))
-    .sort((a, b) => a.month.localeCompare(b.month));
-
-  const totalIncome = monthly.reduce((s, m) => s + m.income, 0);
-  const totalExpenses = monthly.reduce((s, m) => s + m.expenses, 0);
-
+  const entries = await loadLedger(userId, filter);
+  const { income, expenses, net } = totals(entries);
   return {
-    monthly,
-    totalIncome: Math.round(totalIncome * 100) / 100,
-    totalExpenses: Math.round(totalExpenses * 100) / 100,
-    netCashFlow: Math.round((totalIncome - totalExpenses) * 100) / 100,
+    monthly: monthlyTotals(entries),
+    totalIncome: income,
+    totalExpenses: expenses,
+    netCashFlow: net,
+    transfersExcluded: entries.filter((e) => e.kind === "transfer").length,
   };
 }
 
 /** Income & Expense by Category: itemized totals, income and expense kept separate. */
 export async function incomeExpenseReport(userId: string, filter: ReportFilter) {
-  const [spend, income] = await Promise.all([
-    effectiveAmounts(userId, filter, "spend"),
-    effectiveAmounts(userId, filter, "income"),
-  ]);
-
-  const totalsFor = (rows: { category: string; amount: number }[]) => {
-    const totals = new Map<string, number>();
-    for (const r of rows) totals.set(r.category, (totals.get(r.category) ?? 0) + Math.abs(r.amount));
-    return Array.from(totals.entries())
-      .map(([category, total]) => ({ category, total: Math.round(total * 100) / 100 }))
+  const entries = await loadLedger(userId, filter);
+  const itemize = (kind: "spend" | "income", sign: 1 | -1) =>
+    totalsByCategory(entries.filter((e) => e.kind === kind))
+      .map(({ category, amount }) => ({ category, total: sign * amount || 0 }))
       .sort((a, b) => b.total - a.total);
-  };
-
-  const expenses = totalsFor(spend);
-  const incomeByCategory = totalsFor(income);
-
+  const { income, expenses } = totals(entries);
   return {
-    expenses,
-    income: incomeByCategory,
-    totalExpenses: Math.round(expenses.reduce((s, c) => s + c.total, 0) * 100) / 100,
-    totalIncome: Math.round(incomeByCategory.reduce((s, c) => s + c.total, 0) * 100) / 100,
+    expenses: itemize("spend", 1),
+    income: itemize("income", -1),
+    totalExpenses: expenses,
+    totalIncome: income,
   };
 }
 
-/** Spending by Category: expense-only breakdown with percentages, for a pie/legend view. */
+/** Spending by Category, net of refunds. Percentages are of the categories with net spending. */
 export async function spendingByCategoryReport(userId: string, filter: ReportFilter) {
-  const rows = await effectiveAmounts(userId, filter, "spend");
-  const totals = new Map<string, number>();
-  for (const r of rows) totals.set(r.category, (totals.get(r.category) ?? 0) + r.amount);
-  const total = Array.from(totals.values()).reduce((s, v) => s + v, 0);
-
-  const categories = Array.from(totals.entries())
-    .map(([category, amount]) => ({
-      category,
-      amount: Math.round(amount * 100) / 100,
-      percent: total > 0 ? Math.round((amount / total) * 1000) / 10 : 0,
-    }))
-    .sort((a, b) => b.amount - a.amount);
-
-  return { categories, total: Math.round(total * 100) / 100 };
+  const spend = (await loadLedger(userId, filter)).filter((e) => e.kind === "spend");
+  const categories = totalsByCategory(spend);
+  const positive = sumAmounts(categories.filter((c) => c.amount > 0));
+  return {
+    categories: categories
+      .map((c) => ({ ...c, percent: c.amount > 0 ? Math.round((c.amount / positive) * 1000) / 10 : 0 }))
+      .sort((a, b) => b.amount - a.amount),
+    total: sumAmounts(spend),
+  };
 }
 
 /**
@@ -204,58 +138,28 @@ export async function taxSummaryReport(userId: string, filter: ReportFilter) {
     .map(([taxCategory, { total, count }]) => ({ taxCategory, total: Math.round(total * 100) / 100, count }))
     .sort((a, b) => b.total - a.total);
 
-  const months = monthsBetween(filter.from, filter.to);
-  const businessTotal = byCategory.get("BUSINESS")?.total ?? 0;
-  const annualizedNet = (businessTotal / months) * 12;
+  const business = totals(businessEntries(await loadLedger(userId, filter)));
+  const annualizedNet = (business.net / monthsBetween(filter.from, filter.to)) * 12;
 
-  return { summary, estimatedTax: estimateAnnualTax(annualizedNet) };
+  return {
+    summary,
+    businessIncome: business.income,
+    businessExpenses: business.expenses,
+    estimatedTax: estimateAnnualTax(annualizedNet),
+  };
 }
 
 /** Business P&L: income vs. expenses for business-attributed accounts over an arbitrary range. */
 export async function businessPnlReport(userId: string, filter: ReportFilter) {
-  const scope = accountScope(userId, filter);
-  const transactions = await prisma.transaction.findMany({
-    where: {
-      pending: false,
-      ...dateScope(filter),
-      OR: [
-        { reassignedAccountId: null, account: { ...scope, isBusiness: true } },
-        { reassignedAccountId: { not: null }, reassignedAccount: { ...scope, isBusiness: true } },
-      ],
-    },
-    select: { amount: true, date: true },
-    orderBy: { date: "asc" },
-  });
-
-  const byMonth = new Map<string, { income: number; expenses: number }>();
-  for (const t of transactions) {
-    const key = t.date.toISOString().slice(0, 7);
-    const entry = byMonth.get(key) ?? { income: 0, expenses: 0 };
-    if (t.amount < 0) entry.income += -t.amount;
-    else entry.expenses += t.amount;
-    byMonth.set(key, entry);
-  }
-
-  const monthly = Array.from(byMonth.entries())
-    .map(([month, { income, expenses }]) => ({
-      month,
-      income: Math.round(income * 100) / 100,
-      expenses: Math.round(expenses * 100) / 100,
-      net: Math.round((income - expenses) * 100) / 100,
-    }))
-    .sort((a, b) => a.month.localeCompare(b.month));
-
-  const totalIncome = monthly.reduce((s, m) => s + m.income, 0);
-  const totalExpenses = monthly.reduce((s, m) => s + m.expenses, 0);
-  const netIncome = totalIncome - totalExpenses;
-  const months = monthsBetween(filter.from, filter.to);
-
+  const entries = await loadLedger(userId, { ...filter, businessOnly: true });
+  const { income, expenses, net } = totals(entries);
   return {
-    monthly,
-    totalIncome: Math.round(totalIncome * 100) / 100,
-    totalExpenses: Math.round(totalExpenses * 100) / 100,
-    netIncome: Math.round(netIncome * 100) / 100,
-    estimatedTax: estimateAnnualTax((netIncome / months) * 12),
+    monthly: monthlyTotals(entries),
+    totalIncome: income,
+    totalExpenses: expenses,
+    netIncome: net,
+    transfersExcluded: entries.filter((e) => e.kind === "transfer").length,
+    estimatedTax: estimateAnnualTax((net / monthsBetween(filter.from, filter.to)) * 12),
   };
 }
 
@@ -263,19 +167,20 @@ export async function businessPnlReport(userId: string, filter: ReportFilter) {
 export async function budgetVsActualReport(userId: string, filter: ReportFilter) {
   const [budgets, rows] = await Promise.all([
     prisma.budget.findMany({ where: { userId } }),
-    effectiveAmounts(userId, filter, "spend"),
+    loadLedger(userId, filter),
   ]);
 
-  const spentByCategory = new Map<string, number>();
-  for (const r of rows) spentByCategory.set(r.category, (spentByCategory.get(r.category) ?? 0) + r.amount);
+  const spentByCategory = new Map(
+    totalsByCategory(rows.filter((r) => r.kind === "spend")).map((c) => [c.category, c.amount])
+  );
 
   const items = budgets.map((b) => {
     const actual = spentByCategory.get(b.category) ?? 0;
     return {
       category: b.category,
       budget: b.amount,
-      actual: Math.round(actual * 100) / 100,
-      difference: Math.round((b.amount - actual) * 100) / 100,
+      actual,
+      difference: round2(b.amount - actual),
       overBudget: actual > b.amount,
     };
   });
