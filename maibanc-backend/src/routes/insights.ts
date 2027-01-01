@@ -64,9 +64,9 @@ insightsRouter.post("/chat", async (req, res) => {
 
   const [accounts, recentTransactions, budgets, categoryAverages, recurring, budgetPacing, balanceProjection] =
     await Promise.all([
-      prisma.account.findMany({ where: { item: { workspaceId } } }),
+      prisma.account.findMany({ where: { workspaceId } }),
       prisma.transaction.findMany({
-        where: { account: { item: { workspaceId } }, date: { gte: new Date(Date.now() - 60 * 86_400_000) } },
+        where: { account: { workspaceId }, date: { gte: new Date(Date.now() - 60 * 86_400_000) } },
         orderBy: { date: "desc" },
         take: 150,
         select: { name: true, amount: true, date: true, category: true, userCategory: true },

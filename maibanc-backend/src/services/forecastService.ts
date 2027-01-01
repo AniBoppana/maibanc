@@ -111,7 +111,7 @@ export async function getBudgetPacing(workspaceId: string, today = new Date()) {
  */
 export async function getBalanceProjection(workspaceId: string) {
   const accounts = await prisma.account.findMany({
-    where: { item: { workspaceId }, type: { in: ["depository"] } },
+    where: { workspaceId, type: { in: ["depository"] } },
     select: { currentBalance: true },
   });
 

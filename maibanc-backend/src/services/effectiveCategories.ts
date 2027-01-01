@@ -19,17 +19,17 @@ export async function getEffectiveCategoryAmounts(
 export async function getAllKnownCategories(workspaceId: string): Promise<string[]> {
   const [raw, userCats, splitCats] = await Promise.all([
     prisma.transaction.findMany({
-      where: { account: { item: { workspaceId } }, category: { not: null } },
+      where: { account: { workspaceId }, category: { not: null } },
       select: { category: true },
       distinct: ["category"],
     }),
     prisma.transaction.findMany({
-      where: { account: { item: { workspaceId } }, userCategory: { not: null } },
+      where: { account: { workspaceId }, userCategory: { not: null } },
       select: { userCategory: true },
       distinct: ["userCategory"],
     }),
     prisma.transactionSplit.findMany({
-      where: { transaction: { account: { item: { workspaceId } } } },
+      where: { transaction: { account: { workspaceId } } },
       select: { category: true },
       distinct: ["category"],
     }),

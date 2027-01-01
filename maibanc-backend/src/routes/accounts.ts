@@ -2,9 +2,10 @@ import { randomUUID } from "node:crypto";
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
-import { audit, dollars } from "../middleware/audit";
+import { audit, dollars, recordAudit } from "../middleware/audit";
 import { requireOwner } from "../middleware/auth";
 import { ensureManualItem, netWorthOf } from "../services/accounts";
+import { moveAccount } from "../services/moveAccount";
 import { moneyInput } from "../services/money";
 
 export const accountsRouter = Router();
@@ -16,7 +17,7 @@ export const accountsRouter = Router();
  */
 accountsRouter.get("/", async (req, res) => {
   const accounts = await prisma.account.findMany({
-    where: { item: { workspaceId: req.workspaceId } },
+    where: { workspaceId: req.workspaceId },
     include: {
       item: { select: { institutionName: true, status: true } },
     },
@@ -56,7 +57,7 @@ accountsRouter.post("/", async (req, res) => {
     return;
   }
   const account = await prisma.account.create({
-    data: { ...data, itemId: item.id, plaidAccountId: `manual-${randomUUID()}`, isBusiness: req.isBusinessWorkspace || (isBusiness ?? false) },
+    data: { ...data, workspaceId: req.workspaceId, itemId: item.id, plaidAccountId: `manual-${randomUUID()}`, isBusiness: req.isBusinessWorkspace || (isBusiness ?? false) },
   });
   audit(res, `Added the account ${account.name} with a balance of ${dollars(account.currentBalance ?? 0)}`, account.id);
   res.status(201).json({ account });
@@ -64,7 +65,7 @@ accountsRouter.post("/", async (req, res) => {
 
 /** The account in the URL, if it is in this workspace and kept by hand. */
 const findManual = (req: Request<{ id: string }>) =>
-  prisma.account.findFirst({ where: { id: req.params.id, item: { workspaceId: req.workspaceId, status: "manual" } } });
+  prisma.account.findFirst({ where: { id: req.params.id, workspaceId: req.workspaceId, item: { status: "manual" } } });
 const NOT_MANUAL = "Account not found, or kept up to date by a bank.";
 
 /**
@@ -120,7 +121,7 @@ accountsRouter.patch("/:id/business", async (req, res) => {
   }
 
   const account = await prisma.account.findFirst({
-    where: { id: req.params.id, item: { workspaceId: req.workspaceId } },
+    where: { id: req.params.id, workspaceId: req.workspaceId },
   });
   if (!account) {
     res.status(404).json({ error: "Account not found." });
@@ -150,7 +151,7 @@ accountsRouter.patch("/:id/nickname", async (req, res) => {
   const trimmed = nickname?.trim() || null;
 
   const account = await prisma.account.findFirst({
-    where: { id: req.params.id, item: { workspaceId: req.workspaceId } },
+    where: { id: req.params.id, workspaceId: req.workspaceId },
   });
   if (!account) {
     res.status(404).json({ error: "Account not found." });
@@ -163,4 +164,40 @@ accountsRouter.patch("/:id/nickname", async (req, res) => {
   });
   audit(res, trimmed ? `Renamed ${account.nickname ?? account.name} to ${trimmed}` : `Cleared the nickname of ${account.name}`);
   res.json({ account: updated });
+});
+
+/**
+ * PATCH /api/accounts/:id/workspace
+ * Body: { workspaceId: string }
+ * Moves an account to another workspace, such as from Personal to a business
+ * when both are under one bank login. Needs an owner here, and someone who can
+ * edit there.
+ */
+accountsRouter.patch("/:id/workspace", requireOwner, async (req: Request<{ id: string }>, res) => {
+  const { workspaceId } = req.body as { workspaceId?: unknown };
+  const account = await prisma.account.findFirst({ where: { id: req.params.id, workspaceId: req.workspaceId } });
+  if (!account) {
+    res.status(404).json({ error: "Account not found." });
+    return;
+  }
+  const membership =
+    typeof workspaceId === "string"
+      ? await prisma.membership.findFirst({
+          where: { workspaceId, userId: req.userId, role: { in: ["owner", "bookkeeper"] } },
+          include: { workspace: true },
+        })
+      : null;
+  if (!membership || membership.workspaceId === req.workspaceId) {
+    res.status(400).json({ error: "Choose another workspace that you can edit." });
+    return;
+  }
+  const { workspace } = membership;
+  const name = account.nickname ?? account.name;
+  if (!(await moveAccount(account.id, { id: workspace.id, isBusiness: workspace.personalForUserId === null }))) {
+    res.status(409).json({ error: `${workspace.name} already has an account named "${account.name}".` });
+    return;
+  }
+  await recordAudit(req, workspace.id, `Moved the account ${name} here`, account.id);
+  audit(res, `Moved the account ${name} to ${workspace.name}`, account.id);
+  res.status(204).send();
 });

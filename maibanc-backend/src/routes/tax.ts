@@ -21,7 +21,7 @@ taxRouter.get("/summary", async (req, res) => {
 
   const tagged = await prisma.transaction.findMany({
     where: {
-      account: { item: { workspaceId: req.workspaceId } },
+      account: { workspaceId: req.workspaceId },
       taxCategory: { not: null },
       date: yearRange(year),
     },
@@ -72,7 +72,7 @@ taxRouter.get("/export.csv", async (req, res) => {
 
   const transactions = await prisma.transaction.findMany({
     where: {
-      account: { item: { workspaceId: req.workspaceId } },
+      account: { workspaceId: req.workspaceId },
       taxCategory: { not: null },
       date: yearRange(year),
     },

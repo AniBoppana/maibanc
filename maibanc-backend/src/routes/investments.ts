@@ -37,7 +37,7 @@ function allocationGroupFor(securityType: string | null): string {
  */
 investmentsRouter.get("/", async (req, res) => {
   const items = await prisma.plaidItem.findMany({
-    where: { workspaceId: req.workspaceId, status: "active" },
+    where: { status: "active", accounts: { some: { workspaceId: req.workspaceId } } },
   });
 
   await Promise.allSettled(
@@ -54,7 +54,7 @@ investmentsRouter.get("/", async (req, res) => {
   );
 
   const accounts = await prisma.account.findMany({
-    where: { item: { workspaceId: req.workspaceId }, holdings: { some: {} } },
+    where: { workspaceId: req.workspaceId, holdings: { some: {} } },
     include: {
       holdings: { include: { security: true } },
       item: { select: { institutionName: true } },
@@ -124,7 +124,7 @@ investmentsRouter.get("/performance", async (req, res) => {
   const sp500 = await getSP500History(90);
 
   const holdings = await prisma.holding.findMany({
-    where: { account: { item: { workspaceId: req.workspaceId } } },
+    where: { account: { workspaceId: req.workspaceId } },
   });
 
   const totalCostBasis = sumMoney(holdings.map((h) => h.costBasis));

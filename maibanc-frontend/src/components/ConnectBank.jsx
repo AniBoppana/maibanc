@@ -154,6 +154,52 @@ function RemoveBank({ item, mutation }) {
   );
 }
 
+// Personal and business accounts are often under one bank login, so each account can be put where it belongs.
+function MoveAccount({ account, onMoved }) {
+  const { workspaces, current } = useWorkspace();
+  const targets = workspaces.filter((w) => w.id !== current.id && w.role !== 'viewer');
+  const [target, setTarget] = useState(null);
+  const move = useMutation({
+    mutationFn: async () => api.patch(`/api/accounts/${account.id}/workspace`, { workspaceId: target.id }),
+    onSuccess: () => onMoved(target.name),
+  });
+  if (targets.length === 0) return null;
+
+  if (!target) {
+    return (
+      <select
+        value=""
+        onChange={(e) => setTarget(targets.find((w) => w.id === e.target.value) ?? null)}
+        aria-label={`Move ${account.nickname ?? account.name} to another workspace`}
+        className="mc-select mt-1 block py-0.5 text-[11.5px]"
+      >
+        <option value="">Move to…</option>
+        {targets.map((w) => (
+          <option key={w.id} value={w.id}>
+            {w.name}
+          </option>
+        ))}
+      </select>
+    );
+  }
+  return (
+    <div className="mt-1 max-w-sm font-body text-[12px] text-charcoal">
+      <p className="mb-1.5">
+        Move this account and its transactions to {target.name}? It keeps updating. Bills and savings goals here stop being linked to it.
+      </p>
+      <div className="flex gap-3">
+        <button onClick={() => move.mutate()} disabled={move.isPending} className="font-semibold text-green hover:underline">
+          {move.isPending ? 'Moving…' : 'Move'}
+        </button>
+        <button onClick={() => setTarget(null)} className="text-charcoal-soft hover:underline">
+          Cancel
+        </button>
+      </div>
+      {move.isError && <p className="mt-1 text-negative">{describeError(move.error, 'That did not work.')}</p>}
+    </div>
+  );
+}
+
 // Plaid's OAuth institutions (Fidelity, many large brokerages) navigate the
 // whole tab away to the bank's real login page, then back to our
 // PLAID_REDIRECT_URI with ?oauth_state_id=... appended. Resuming that flow
@@ -291,9 +337,12 @@ export default function ConnectBank() {
                   {item.status === 'disconnected' && (
                     <span className="ml-2 font-body text-[12px] font-normal text-charcoal-soft">Disconnected, history kept</span>
                   )}
+                  {!item.managedHere && (
+                    <span className="ml-2 font-body text-[12px] font-normal text-charcoal-soft">Linked in another workspace</span>
+                  )}
                 </div>
                 <div className="flex items-center gap-4">
-                  {isOwner && needsReconnect(item) && (
+                  {isOwner && item.managedHere && needsReconnect(item) && (
                     <ReconnectButton
                       itemId={item.id}
                       onReconnected={() => {
@@ -302,12 +351,12 @@ export default function ConnectBank() {
                       }}
                     />
                   )}
-                  {isOwner && <RemoveBank item={item} mutation={deleteItem} />}
+                  {isOwner && item.managedHere && <RemoveBank item={item} mutation={deleteItem} />}
                 </div>
               </div>
               {needsReconnect(item) && (
                 <div className="mb-3 rounded-lg border border-gold/30 bg-gold-soft p-3 font-body text-[12.5px] text-charcoal">
-                  {reconnectMessage(item)}
+                  {item.managedHere ? reconnectMessage(item) : 'This bank needs attention in the workspace where it was linked.'}
                 </div>
               )}
               <table className="mc-table w-full">
@@ -328,6 +377,15 @@ export default function ConnectBank() {
                           onSave={(nickname) => renameAccount.mutate({ id: a.id, nickname })}
                         />
                         {item.status === 'manual' && <ManualAccountActions account={a} />}
+                        {isOwner && (
+                          <MoveAccount
+                            account={a}
+                            onMoved={(name) => {
+                              queryClient.invalidateQueries();
+                              showStamp(`Moved to ${name}`);
+                            }}
+                          />
+                        )}
                       </td>
                       <td className="mc-tnum font-body text-[13px] text-charcoal-soft">
                         {a.currentBalance == null

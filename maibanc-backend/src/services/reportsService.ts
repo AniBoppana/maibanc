@@ -8,7 +8,7 @@ export type ReportFilter = { from?: Date; to?: Date; accountIds?: string[]; tag?
 
 function accountScope(workspaceId: string, filter: ReportFilter) {
   return {
-    item: { workspaceId },
+    workspaceId,
     ...(filter.accountIds && filter.accountIds.length > 0 ? { id: { in: filter.accountIds } } : {}),
   };
 }

@@ -158,7 +158,7 @@ importsRouter.post("/commit", json({ limit: "6mb" }), async (req, res) => {
     }
   } else {
     const account = await prisma.account.findFirst({
-      where: { id: accountId, item: { workspaceId: req.workspaceId } },
+      where: { id: accountId, workspaceId: req.workspaceId },
     });
     if (!account) {
       res.status(404).json({ error: "Target account not found." });
@@ -180,6 +180,7 @@ importsRouter.post("/commit", json({ limit: "6mb" }), async (req, res) => {
             data: {
               plaidAccountId: `manual-${randomUUID()}`,
               itemId: manualItemId!,
+              workspaceId: req.workspaceId,
               name: newAccount!.name,
               type: newAccount!.type,
               isBusiness: req.isBusinessWorkspace || (newAccount!.isBusiness ?? false),

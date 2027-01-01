@@ -44,6 +44,7 @@ const ROUTES: Record<string, Case> = {
   "POST /api/transactions/sync": { unlogged: true },
   "PATCH /api/transactions/:id/tax-category": { path: (i) => `/api/transactions/${i.transaction}/tax-category`, body: () => ({ taxCategory: "MEDICAL" }) },
   "PATCH /api/transactions/:id/category": { path: (i) => `/api/transactions/${i.transaction}/category`, body: () => ({ category: "Changed", createRule: true }) },
+  "PATCH /api/transactions/:id/counts-as": { path: (i) => `/api/transactions/${i.transaction}/counts-as`, body: () => ({ countsAs: "transfer" }) },
   "PATCH /api/transactions/:id/reassign": { path: (i) => `/api/transactions/${i.transaction}/reassign`, body: (i) => ({ reassignedAccountId: i.card }) },
   "POST /api/transactions/:id/split": { path: (i) => `/api/transactions/${i.transaction}/split`, body: () => ({ splits: [{ category: "A", amount: 10 }, { category: "B", amount: 2.5 }] }) },
   "DELETE /api/transactions/:id/split": { path: (i) => `/api/transactions/${i.transaction}/split`, status: 204 },
@@ -61,6 +62,9 @@ const ROUTES: Record<string, Case> = {
   "DELETE /api/accounts/:id": { path: (i) => `/api/accounts/${i.cash}`, ownerOnly: true, status: 204 },
   "PATCH /api/accounts/:id/business": { path: (i) => `/api/accounts/${i.account}/business`, body: () => ({ isBusiness: true }) },
   "PATCH /api/accounts/:id/nickname": { path: (i) => `/api/accounts/${i.account}/nickname`, body: () => ({ nickname: "Nick" }) },
+
+  // The owner's Personal workspace is the other place they can put it.
+  "PATCH /api/accounts/:id/workspace": { path: (i) => `/api/accounts/${i.account}/workspace`, body: (i) => ({ workspaceId: i.personal }), ownerOnly: true, status: 204 },
 
   "GET /api/budgets": {},
   "POST /api/budgets": { body: () => ({ category: "FOOD", amount: 20 }), status: 201 },
@@ -129,7 +133,7 @@ async function seed() {
   const n = ++count;
   const people = { owner: `owner${n}`, bookkeeper: `bookkeeper${n}`, viewer: `viewer${n}`, outsider: `outsider${n}` };
   // A business, so that renaming it is allowed and its owner also has somewhere else to be.
-  await signUp(app.call, people.owner);
+  const personal = await signUp(app.call, people.owner);
   const created = await app.call("POST", "/api/workspaces", { name: `secret business ${n}` }, people.owner);
   const workspace: string = created.body.workspace.id;
   const memberIds: Record<string, string> = {};
@@ -146,7 +150,7 @@ async function seed() {
   const [account, card] = await Promise.all(
     ["depository", "credit"].map((type) =>
       prisma.account.create({
-        data: { itemId: item.id, plaidAccountId: `${type}${n}`, name: `secret ${type}`, type, currentBalance: 50 },
+        data: { itemId: item.id, workspaceId: workspace, plaidAccountId: `${type}${n}`, name: `secret ${type}`, type, currentBalance: 50 },
       })
     )
   );
@@ -174,7 +178,7 @@ async function seed() {
     data: { ...scoped, plaidItemId: `manual-${workspace}`, accessToken: encrypt("t"), institutionName: "secret manual", status: "manual" },
   });
   const cash = await prisma.account.create({
-    data: { itemId: manual.id, plaidAccountId: `manual-${n}`, name: "secret cash", type: "depository", currentBalance: 10 },
+    data: { itemId: manual.id, workspaceId: workspace, plaidAccountId: `manual-${n}`, name: "secret cash", type: "depository", currentBalance: 10 },
   });
   const cashTransaction = await prisma.transaction.create({
     data: { accountId: cash.id, plaidTransactionId: `manual-entry-${n}`, amount: 2, date: new Date(day), name: "secret snack", tags: ["secret tag"] },
@@ -190,7 +194,7 @@ async function seed() {
   });
   await prisma.debtTerms.create({ data: { accountId: card.id, annualRate: 10, minimumPayment: 20 } });
   return {
-    people, workspace, outsiderWorkspace, member: memberIds.bookkeeper, item: item.id, account: account.id, card: card.id,
+    people, personal, workspace, outsiderWorkspace, member: memberIds.bookkeeper, item: item.id, account: account.id, card: card.id,
     transaction: transaction.id, budget: budget.id, rule: rule.id, goal: goal.id, group: group.id, invitation: invitation.id,
     cash: cash.id, cashTransaction: cashTransaction.id, reconciliation: reconciliation.id, bill: bill.id,
   };

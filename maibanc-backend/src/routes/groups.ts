@@ -21,7 +21,7 @@ async function validateMembers(workspaceId: string, members: { type: string; val
   const accountIds = members.filter((m) => m.type === "account").map((m) => m.value);
   if (accountIds.length === 0) return true;
   const owned = await prisma.account.count({
-    where: { id: { in: accountIds }, item: { workspaceId } },
+    where: { id: { in: accountIds }, workspaceId },
   });
   return owned === accountIds.length;
 }
@@ -47,7 +47,7 @@ groupsRouter.get("/", async (req, res) => {
   const [accounts, monthSpend] = await Promise.all([
     accountIds.size > 0
       ? prisma.account.findMany({
-          where: { id: { in: Array.from(accountIds) }, item: { workspaceId } },
+          where: { id: { in: Array.from(accountIds) }, workspaceId },
           select: { id: true, name: true, nickname: true, currentBalance: true },
         })
       : Promise.resolve([]),

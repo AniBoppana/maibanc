@@ -10,7 +10,7 @@ function dateKey(d: Date): string {
 
 /** Records today's real balance for every account in a workspace. Idempotent per day. */
 export async function takeDailySnapshot(workspaceId: string) {
-  const accounts = await prisma.account.findMany({ where: { item: { workspaceId } } });
+  const accounts = await prisma.account.findMany({ where: { workspaceId } });
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
 
@@ -37,7 +37,7 @@ export async function takeDailySnapshot(workspaceId: string) {
  */
 export async function getNetWorthHistory(workspaceId: string, days = 365) {
   const accounts = await prisma.account.findMany({
-    where: { item: { workspaceId, status: { not: "disconnected" } } },
+    where: { workspaceId, item: { status: { not: "disconnected" } } },
     include: { snapshots: true },
   });
 
@@ -46,7 +46,7 @@ export async function getNetWorthHistory(workspaceId: string, days = 365) {
   windowStart.setUTCDate(windowStart.getUTCDate() - days);
 
   const transactions = await prisma.transaction.findMany({
-    where: { account: { item: { workspaceId } }, date: { gte: windowStart } },
+    where: { account: { workspaceId }, date: { gte: windowStart } },
     select: { accountId: true, amount: true, date: true },
   });
 

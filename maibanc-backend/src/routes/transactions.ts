@@ -8,6 +8,7 @@ import { syncAllItemsForWorkspace } from "../services/transactionSync";
 import { dayInput } from "../services/dates";
 import { addTransaction, changeTransaction, isManual } from "../services/manualTransactions";
 import { moneyInput, sumMoney, toCents } from "../services/money";
+import { KINDS } from "../services/ledger";
 import { allTags, normalizeTags, renameTag, tagsInput } from "../services/tags";
 import { getMonthlySummary } from "../services/forecastService";
 import { getAllKnownCategories } from "../services/effectiveCategories";
@@ -16,7 +17,7 @@ export const transactionsRouter = Router();
 
 /** The transaction in the URL, if it is in this workspace. */
 const findOwn = (req: Request<{ id: string }>) =>
-  prisma.transaction.findFirst({ where: { id: req.params.id, account: { item: { workspaceId: req.workspaceId } } } });
+  prisma.transaction.findFirst({ where: { id: req.params.id, account: { workspaceId: req.workspaceId } } });
 
 /** How the audit log refers to a transaction. */
 const label = (t: { name: string; amount: number; date: Date }) =>
@@ -77,7 +78,7 @@ transactionsRouter.get("/", async (req, res) => {
 
   const transactions = await prisma.transaction.findMany({
     where: {
-      account: { item: { workspaceId: req.workspaceId } },
+      account: { workspaceId: req.workspaceId },
       ...(conditions.length > 0 ? { AND: conditions } : {}),
     },
     orderBy: [{ date: "desc" }, { id: "desc" }],
@@ -124,7 +125,7 @@ transactionsRouter.post("/", async (req, res) => {
   }
   const { accountId, date, name, amount, category, tags } = parsed.data;
   const account = await prisma.account.findFirst({
-    where: { id: accountId, type: { not: "asset" }, item: { workspaceId: req.workspaceId } },
+    where: { id: accountId, type: { not: "asset" }, workspaceId: req.workspaceId },
   });
   if (!account) {
     res.status(404).json({ error: "Account not found." });
@@ -335,7 +336,7 @@ transactionsRouter.patch("/:id/category", async (req, res) => {
     // which reads as broken when you check the transactions you already have.
     const { count } = await prisma.transaction.updateMany({
       where: {
-        account: { item: { workspaceId: req.workspaceId } },
+        account: { workspaceId: req.workspaceId },
         id: { not: txn.id },
         userCategory: null,
         OR: [
@@ -354,6 +355,28 @@ transactionsRouter.patch("/:id/category", async (req, res) => {
       (parsed.data.createRule && parsed.data.category ? `, with a rule applied to ${appliedTo} others` : "")
   );
   res.json({ transaction: updated, appliedTo });
+});
+
+/**
+ * PATCH /api/transactions/:id/counts-as
+ * Body: { countsAs: "income" | "spend" | "transfer" | null }
+ * Decides what a transaction counts as in every report, or with null leaves it
+ * to the app. "spend" on money coming in is a refund.
+ */
+transactionsRouter.patch("/:id/counts-as", async (req, res) => {
+  const parsed = z.object({ countsAs: z.enum(KINDS).nullable() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Choose income, spending, transfer or automatic." });
+    return;
+  }
+  const txn = await findOwn(req);
+  if (!txn) {
+    res.status(404).json({ error: "Transaction not found." });
+    return;
+  }
+  const updated = await prisma.transaction.update({ where: { id: txn.id }, data: parsed.data });
+  audit(res, `${label(txn)} counts as ${updated.countsAs === "spend" ? "spending" : updated.countsAs ?? "whatever the app decides"}`);
+  res.json({ transaction: updated });
 });
 
 const reassignSchema = z.object({
@@ -384,7 +407,7 @@ transactionsRouter.patch("/:id/reassign", async (req, res) => {
   let targetName = "its own account";
   if (parsed.data.reassignedAccountId) {
     const target = await prisma.account.findFirst({
-      where: { id: parsed.data.reassignedAccountId, item: { workspaceId: req.workspaceId } },
+      where: { id: parsed.data.reassignedAccountId, workspaceId: req.workspaceId },
     });
     if (!target) {
       res.status(404).json({ error: "Target account not found." });

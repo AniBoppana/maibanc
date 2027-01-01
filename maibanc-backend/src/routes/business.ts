@@ -18,7 +18,7 @@ businessRouter.get("/pnl", async (req, res) => {
 
   const [report, businessAccounts] = await Promise.all([
     businessPnlReport(req.workspaceId, { from: since }),
-    prisma.account.count({ where: { item: { workspaceId: req.workspaceId }, isBusiness: true } }),
+    prisma.account.count({ where: { workspaceId: req.workspaceId, isBusiness: true } }),
   ]);
 
   res.json({
