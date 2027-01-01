@@ -13,7 +13,7 @@ import { round2, sumMoney, toCents } from "./money";
  *
  * Amounts keep the app-wide sign: positive = money out.
  */
-export type Kind = "income" | "spend" | "transfer";
+export type Kind = (typeof KINDS)[number];
 
 export type ClassifiableTransaction = {
   amount: number;
@@ -23,6 +23,7 @@ export type ClassifiableTransaction = {
   category: string | null;
   categoryDetailed: string | null;
   userCategory: string | null;
+  countsAs?: string | null; // the user's own decision, which beats every rule below
   accountType: string;
   isSplit: boolean;
 };
@@ -50,7 +51,14 @@ const TRANSFER_CATEGORY = /^(transfers?|credit card payments?)\b/i;
 const INCOME_CATEGORY = /\b(income|salary|payroll|wages?|paychecks?|interest|dividends?|revenue|sales)\b/i;
 const CARD_PAYMENT_NAME = /\b(payment|pymt|autopay|auto pay)\b/i;
 
+// The app's and Plaid's own names for spending. Money coming in under one of these is a refund.
+const SPENDING_CATEGORY =
+  /^(food|groceries|entertainment|shopping|transportation|travel|bills|rent|insurance|health|medical|personal care|education|subscriptions|gifts|general merchandise|general services|home improvement|bank fees|government)\b/i;
+
 const words = (category: string) => category.replace(/_/g, " ");
+
+export const KINDS = ["income", "spend", "transfer"] as const;
+const decided = (t: { countsAs?: string | null }) => KINDS.find((k) => k === t.countsAs);
 
 function kindOf(t: ClassifiableTransaction, category: string | null): Kind {
   const raw = (t.category ?? "").toUpperCase();
@@ -74,7 +82,7 @@ function kindOf(t: ClassifiableTransaction, category: string | null): Kind {
   if (t.amount >= 0) return "spend";
   if (category !== null && INCOME_CATEGORY.test(words(category))) return "income";
   // Money back onto a card, or in a spending category, is a refund.
-  if (isCard) return "spend";
+  if (isCard || (chosenByUser && SPENDING_CATEGORY.test(words(category)))) return "spend";
   return UNINFORMATIVE.has(raw) || raw === "INCOME" || raw.startsWith("TRANSFER") ? "income" : "spend";
 }
 
@@ -84,7 +92,7 @@ function kindOf(t: ClassifiableTransaction, category: string | null): Kind {
  * an equal payment arriving on one of the user's cards within a few days.
  */
 export function classify(transactions: ClassifiableTransaction[]): Kind[] {
-  const kinds = transactions.map((t) => kindOf(t, t.userCategory ?? t.category));
+  const kinds = transactions.map((t) => decided(t) ?? kindOf(t, t.userCategory ?? t.category));
 
   const payable = new Map<number, number[]>();
   transactions.forEach((t, i) => {
@@ -93,6 +101,7 @@ export function classify(transactions: ClassifiableTransaction[]): Kind[] {
       t.accountType === "depository" &&
       t.amount > 0 &&
       kinds[i] === "spend" &&
+      !decided(t) &&
       !t.userCategory &&
       !t.isSplit &&
       !t.categoryDetailed &&
@@ -127,7 +136,7 @@ async function loadClassified(workspaceId: string, filter: LedgerFilter) {
   const accountSelect = { select: { id: true, type: true, isBusiness: true } } as const;
   const rows = await prisma.transaction.findMany({
     where: {
-      account: { item: { workspaceId } },
+      account: { workspaceId },
       pending: false,
       date: {
         ...(filter.from ? { gte: new Date(filter.from.getTime() - margin) } : {}),
@@ -171,7 +180,7 @@ export async function loadLedger(workspaceId: string, filter: LedgerFilter = {})
     return t.splits.map((s) => ({
       ...common,
       category: s.category,
-      kind: kindOf({ ...t, amount: s.amount, accountType: t.account.type, isSplit: true }, s.category),
+      kind: decided(t) ?? kindOf({ ...t, amount: s.amount, accountType: t.account.type, isSplit: true }, s.category),
       amount: s.amount,
     }));
   });

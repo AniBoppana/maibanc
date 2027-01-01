@@ -66,7 +66,7 @@ const createSchema = z.object({
 });
 
 const ownsAccount = async (req: Request<any>, accountId: string | null | undefined) =>
-  !accountId || (await prisma.account.count({ where: { id: accountId, item: { workspaceId: req.workspaceId } } })) === 1;
+  !accountId || (await prisma.account.count({ where: { id: accountId, workspaceId: req.workspaceId } })) === 1;
 
 /** POST /api/bills — Body: { name, amount, frequency, nextDue, category?, accountId?, remindDays? } */
 billsRouter.post("/", async (req, res) => {

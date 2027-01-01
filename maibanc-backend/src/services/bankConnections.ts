@@ -74,7 +74,7 @@ export async function saveLinkedAccounts(
       reused.add(matches[0].id);
       await prisma.account.update({ where: { id: matches[0].id }, data });
     } else {
-      await prisma.account.create({ data: { ...data, isBusiness: isBusinessWorkspace } });
+      await prisma.account.create({ data: { ...data, workspaceId, isBusiness: isBusinessWorkspace } });
     }
   }
 

@@ -19,6 +19,13 @@ const TAX_CATEGORIES = [
   { value: 'MILEAGE_TRAVEL', label: 'Mileage/Travel' },
 ];
 
+const COUNTS_AS = [
+  { value: '', label: 'Counts as: automatic' },
+  { value: 'income', label: 'Counts as: income' },
+  { value: 'spend', label: 'Counts as: spending or refund' },
+  { value: 'transfer', label: 'Counts as: transfer (ignored)' },
+];
+
 const COMMON_CATEGORIES = [
   'FOOD_AND_DRINK',
   'GROCERIES',
@@ -350,6 +357,12 @@ export default function Transactions({ params } = {}) {
     },
   });
 
+  const countsAsMutation = useMutation({
+    mutationFn: async ({ id, countsAs }) => api.patch(`/api/transactions/${id}/counts-as`, { countsAs: countsAs || null }),
+    onError: (err) => setError(describeError(err, 'Could not save that.')),
+    onSettled: invalidateAll,
+  });
+
   const reassignMutation = useMutation({
     mutationFn: async ({ id, reassignedAccountId }) => api.patch(`/api/transactions/${id}/reassign`, { reassignedAccountId }),
     onSettled: invalidateAll,
@@ -552,6 +565,19 @@ export default function Transactions({ params } = {}) {
                         {TAX_CATEGORIES.map((tc) => (
                           <option key={tc.value} value={tc.value}>
                             {tc.label}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        value={txn.countsAs ?? ''}
+                        disabled={!canEdit}
+                        aria-label={`What ${txn.merchantName ?? txn.name} counts as in reports`}
+                        onChange={(e) => countsAsMutation.mutate({ id: txn.id, countsAs: e.target.value })}
+                        className="mc-select mt-1 w-full py-1 text-[11.5px]"
+                      >
+                        {COUNTS_AS.map((c) => (
+                          <option key={c.value} value={c.value}>
+                            {c.label}
                           </option>
                         ))}
                       </select>

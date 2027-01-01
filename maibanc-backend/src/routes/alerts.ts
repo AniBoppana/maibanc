@@ -49,7 +49,7 @@ alertsRouter.get("/", async (req, res) => {
   }
 
   const accounts = await prisma.account.findMany({
-    where: { item: { workspaceId }, type: "depository" },
+    where: { workspaceId, type: "depository" },
     select: { id: true, name: true, nickname: true, currentBalance: true },
   });
   for (const a of accounts) {

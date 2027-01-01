@@ -157,19 +157,22 @@ plaidRouter.post("/exchange-public-token", requireOwner, async (req, res) => {
 
 /**
  * GET /api/plaid/items
- * Lists all connected bank items in the workspace.
+ * Lists the banks linked in this workspace, and those linked in another one
+ * that have accounts here (managedHere: false), with this workspace's accounts.
  */
 plaidRouter.get("/items", async (req, res) => {
   const items = await prisma.plaidItem.findMany({
-    where: { workspaceId: req.workspaceId },
+    where: { OR: [{ workspaceId: req.workspaceId }, { accounts: { some: { workspaceId: req.workspaceId } } }] },
     select: {
       id: true,
+      workspaceId: true,
       institutionName: true,
       institutionId: true,
       status: true,
       errorCode: true,
       createdAt: true,
       accounts: {
+        where: { workspaceId: req.workspaceId },
         select: {
           id: true,
           name: true,
@@ -182,7 +185,11 @@ plaidRouter.get("/items", async (req, res) => {
       },
     },
   });
-  res.json({ items });
+  res.json({
+    items: items
+      .map(({ workspaceId, ...item }) => ({ ...item, managedHere: workspaceId === req.workspaceId }))
+      .filter((item) => item.accounts.length > 0 || !["manual", "disconnected"].includes(item.status)),
+  });
 });
 
 /**
@@ -212,8 +219,14 @@ plaidRouter.delete("/items/:id", requireOwner, async (req, res) => {
       console.error(`Plaid item removal failed for item ${item.id}:`, err?.response?.data ?? err);
     }
   }
-  if (deleteHistory) await prisma.plaidItem.delete({ where: { id: item.id } });
-  else await disconnectKeepingHistory(item.id);
+  // Accounts moved to another workspace keep their history whatever is chosen here.
+  const elsewhere = await prisma.account.count({ where: { itemId: item.id, workspaceId: { not: req.workspaceId } } });
+  if (deleteHistory && elsewhere === 0) {
+    await prisma.plaidItem.delete({ where: { id: item.id } });
+  } else {
+    if (linked) await disconnectKeepingHistory(item.id);
+    if (deleteHistory) await prisma.account.deleteMany({ where: { itemId: item.id, workspaceId: req.workspaceId } });
+  }
   const bank = item.institutionName ?? "a bank";
   audit(res, deleteHistory ? `Deleted ${bank} and all its history` : `Disconnected ${bank}, keeping its history`);
   res.status(204).send();

@@ -30,7 +30,7 @@ before(async () => {
     ["checking", "depository", false, 1000], ["card", "credit", false, 200], ["biz", "depository", true, 5000],
   ] as const) {
     const a = await prisma.account.create({
-      data: { itemId: item.id, plaidAccountId: `p-${key}`, name: key, type, subtype: key, mask: "1234", isBusiness, currentBalance: balance },
+      data: { itemId: item.id, workspaceId: ids.workspace, plaidAccountId: `p-${key}`, name: key, type, subtype: key, mask: "1234", isBusiness, currentBalance: balance },
     });
     ids[key] = a.id;
   }

@@ -38,6 +38,7 @@ model Workspace {
   invitations       Invitation[]
   auditEntries      AuditEntry[]
   items             PlaidItem[]
+  accounts          Account[]
   budgets           Budget[]
   categoryRules     CategoryRule[]
   savingsGoals      SavingsGoal[]
@@ -123,6 +124,7 @@ model Account {
   id               String   @id @default(cuid())
   plaidAccountId   String   @unique
   itemId           String
+  workspaceId      String // where its records belong; the bank itself may be linked in another workspace
   name             String
   nickname         String?
   officialName     String?
@@ -135,6 +137,7 @@ model Account {
   isBusiness       Boolean  @default(false)
 
   item                   PlaidItem         @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  workspace              Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   transactions           Transaction[]
   reassignedTransactions Transaction[]     @relation("ReassignedAccount")
   holdings               Holding[]
@@ -145,6 +148,7 @@ model Account {
   debtTerms              DebtTerms?
 
   @@index([itemId])
+  @@index([workspaceId])
 }
 
 // One row per (account, day) — real recorded balance, accumulated going
@@ -210,6 +214,7 @@ model Transaction {
   category            String? // raw Plaid category — always what Plaid last synced, never hand-edited
   categoryDetailed    String? // Plaid's finer category, e.g. LOAN_PAYMENTS_CREDIT_CARD_PAYMENT
   userCategory        String? // manual override; wins over `category` everywhere it's displayed/aggregated
+  countsAs            String? // income | spend | transfer: the user's decision; null leaves it to services/ledger.ts
   taxCategory         String? // DEDUCTIBLE | BUSINESS | CHARITABLE | MEDICAL | EDUCATION | HOME_OFFICE | MILEAGE_TRAVEL
   reassignedAccountId String? // "this charge really belongs to" a different account (e.g. business
   // expense accidentally charged to a personal card) — bookkeeping-only, never touches the real

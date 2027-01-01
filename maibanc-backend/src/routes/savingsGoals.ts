@@ -50,7 +50,7 @@ savingsGoalsRouter.post("/", async (req, res) => {
 
   if (linkedAccountId) {
     const account = await prisma.account.findFirst({
-      where: { id: linkedAccountId, item: { workspaceId: req.workspaceId } },
+      where: { id: linkedAccountId, workspaceId: req.workspaceId },
     });
     if (!account) {
       res.status(404).json({ error: "Linked account not found." });

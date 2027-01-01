@@ -42,7 +42,7 @@ categoryRulesRouter.post("/", async (req, res) => {
 
   const { count } = await prisma.transaction.updateMany({
     where: {
-      account: { item: { workspaceId: req.workspaceId } },
+      account: { workspaceId: req.workspaceId },
       userCategory: null,
       OR: [
         { name: { contains: parsed.data.matchValue, mode: "insensitive" } },

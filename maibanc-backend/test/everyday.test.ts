@@ -145,7 +145,7 @@ test("accounts kept by hand follow their transactions", { skip }, async () => {
 
   // What a bank says is not ours to change.
   const item = await prisma.plaidItem.create({ data: { workspaceId, plaidItemId: "bank", accessToken: "x", status: "error" } });
-  const linked = await prisma.account.create({ data: { itemId: item.id, plaidAccountId: "bank", name: "Bank", type: "depository", currentBalance: 10 } });
+  const linked = await prisma.account.create({ data: { itemId: item.id, workspaceId, plaidAccountId: "bank", name: "Bank", type: "depository", currentBalance: 10 } });
   const fromBank = await prisma.transaction.create({ data: { accountId: linked.id, plaidTransactionId: "bank1", amount: 1, date: today, name: "Fee" } });
   assert.equal((await call("PATCH", `/api/transactions/${fromBank.id}`, { amount: 2 })).status, 400);
   assert.equal((await call("DELETE", `/api/transactions/${fromBank.id}`)).status, 400);

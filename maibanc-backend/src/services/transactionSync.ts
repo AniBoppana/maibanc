@@ -50,8 +50,11 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
     item.accounts.map((a: { plaidAccountId: string; id: string }) => [a.plaidAccountId, a.id])
   );
 
-  const rules = await prisma.categoryRule.findMany({ where: { workspaceId: item.workspaceId } });
-  const matchRule = ruleMatcher(rules);
+  // One login's accounts can be in different workspaces, each with its own rules.
+  const rules = await prisma.categoryRule.findMany({ where: { workspaceId: { in: item.accounts.map((a) => a.workspaceId) } } });
+  const matchRule = new Map(
+    item.accounts.map((a) => [a.id, ruleMatcher(rules.filter((r) => r.workspaceId === a.workspaceId))])
+  );
   const kept = await loadKeptTransactions(item.accounts.map((a) => a.id));
 
   let cursor: string | undefined = item.cursor ?? undefined;
@@ -91,7 +94,7 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
           merchantName: txn.merchant_name ?? null,
           category: txn.personal_finance_category?.primary ?? txn.category?.[0] ?? null,
           categoryDetailed: txn.personal_finance_category?.detailed ?? null,
-          userCategory: matchRule(txn.name, txn.merchant_name ?? null),
+          userCategory: matchRule.get(accountId)!(txn.name, txn.merchant_name ?? null),
           pending: txn.pending,
         },
         update: {
@@ -124,11 +127,11 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
 }
 
 /**
- * Syncs every active item in a workspace.
+ * Syncs every active item with accounts in a workspace.
  * Used by the manual /api/transactions/sync endpoint.
  */
 export async function syncAllItemsForWorkspace(workspaceId: string, decryptFn: (s: string) => string) {
-  const items = await prisma.plaidItem.findMany({ where: { workspaceId, status: "active" } });
+  const items = await prisma.plaidItem.findMany({ where: { status: "active", accounts: { some: { workspaceId } } } });
   for (const item of items) {
     await syncTransactionsForItem(item.id, decryptFn(item.accessToken));
   }

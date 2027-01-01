@@ -16,7 +16,7 @@ export const reconciliationsRouter = Router();
 
 const findOwn = (req: Request<{ id: string }>) =>
   prisma.reconciliation.findFirst({
-    where: { id: req.params.id, account: { item: { workspaceId: req.workspaceId } } },
+    where: { id: req.params.id, account: { workspaceId: req.workspaceId } },
     include: { account: { select: { id: true, name: true, nickname: true, type: true } } },
   });
 type Found = NonNullable<Awaited<ReturnType<typeof findOwn>>>;
@@ -45,7 +45,7 @@ const accountName = (a: { name: string; nickname: string | null }) => a.nickname
  */
 reconciliationsRouter.get("/", async (req, res) => {
   const list = await prisma.reconciliation.findMany({
-    where: { account: { item: { workspaceId: req.workspaceId } } },
+    where: { account: { workspaceId: req.workspaceId } },
     include: { account: { select: { name: true, nickname: true, type: true } } },
     orderBy: [{ statementDate: "desc" }, { createdAt: "desc" }],
   });
@@ -77,7 +77,7 @@ reconciliationsRouter.post("/", async (req, res) => {
     return;
   }
   const { accountId, statementDate, closingBalance } = parsed.data;
-  const account = await prisma.account.findFirst({ where: { id: accountId, item: { workspaceId: req.workspaceId } } });
+  const account = await prisma.account.findFirst({ where: { id: accountId, workspaceId: req.workspaceId } });
   if (!account) {
     res.status(404).json({ error: "Account not found." });
     return;

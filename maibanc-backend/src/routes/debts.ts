@@ -12,7 +12,7 @@ export const debtsRouter = Router();
 
 const debtAccounts = (workspaceId: string, id?: string) =>
   prisma.account.findMany({
-    where: { id, type: { in: LIABILITY_TYPES }, item: { workspaceId } },
+    where: { id, type: { in: LIABILITY_TYPES }, workspaceId },
     include: { debtTerms: true },
     orderBy: { name: "asc" },
   });
