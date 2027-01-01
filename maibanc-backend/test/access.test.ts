@@ -149,6 +149,14 @@ const ROUTES: Record<string, Case> = {
   "DELETE /api/invoices/:id/repeat": { path: (i) => `/api/invoices/${i.invoice}/repeat`, status: 204 },
 
   "GET /api/books/owed": {},
+
+  "GET /api/mileage": {},
+  "GET /api/mileage/export.csv": {},
+  "POST /api/mileage": { body: () => ({ date: day, miles: 12, purpose: "Client visit" }), status: 201 },
+  "PATCH /api/mileage/:id": { path: (i) => `/api/mileage/${i.trip}`, body: () => ({ miles: 13 }) },
+  "DELETE /api/mileage/:id": { path: (i) => `/api/mileage/${i.trip}`, status: 204 },
+  "PUT /api/mileage/rates": { body: () => ({ kind: "business", from: day, rate: 0.5 }) },
+  "DELETE /api/mileage/rates/:id": { path: (i) => `/api/mileage/rates/${i.rate}`, status: 204 },
 };
 // These work for anyone signed in, so they are tested one by one below.
 const PERSONAL = ["GET /api/workspaces", "POST /api/workspaces", "POST /api/invitations/lookup", "POST /api/invitations/accept"];
@@ -238,12 +246,14 @@ async function seed() {
     include: { payments: true },
   });
   const estimate = await prisma.invoice.create({ data: document("estimate") });
+  const trip = await prisma.mileageTrip.create({ data: { ...scoped, date: new Date(day), kind: "business", miles: 10, purpose: "secret trip" } });
+  const rate = await prisma.mileageRate.create({ data: { ...scoped, kind: "business", effectiveFrom: new Date("2020-01-01"), rate: 0.5 } });
   await prisma.debtTerms.create({ data: { accountId: card.id, annualRate: 10, minimumPayment: 20 } });
   return {
     people, personal, workspace, outsiderWorkspace, member: memberIds.bookkeeper, item: item.id, account: account.id, card: card.id,
     transaction: transaction.id, budget: budget.id, rule: rule.id, goal: goal.id, group: group.id, invitation: invitation.id,
     cash: cash.id, cashTransaction: cashTransaction.id, reconciliation: reconciliation.id, bill: bill.id, part: bill.parts[0].id,
-    contact: contact.id, spare: spare.id, deposit: deposit.id, invoice: sent.id, payment: sent.payments[0].id, estimate: estimate.id,
+    contact: contact.id, spare: spare.id, deposit: deposit.id, invoice: sent.id, payment: sent.payments[0].id, estimate: estimate.id, trip: trip.id, rate: rate.id,
   };
 }
 
@@ -345,6 +355,7 @@ test("a customer cannot read or change another customer's data on any route", { 
         prisma.budget.findMany({ where }), prisma.categoryRule.findMany({ where }), prisma.savingsGoal.findMany({ where }), prisma.groupedCategory.findMany({ where }),
         prisma.bill.findMany({ where, include: { payments: true, parts: true } }),
         prisma.contact.findMany({ where }), prisma.businessSettings.findMany({ where }),
+        prisma.mileageTrip.findMany({ where }), prisma.mileageRate.findMany({ where }),
         prisma.invoice.findMany({ where, include: { lines: true, payments: true, repeat: true } }),
       ])
     );

@@ -19,6 +19,7 @@ import SidebarAccounts from './components/SidebarAccounts';
 import Workspace from './components/Workspace';
 import Contacts from './components/Contacts';
 import Invoices from './components/Invoices';
+import Mileage from './components/Mileage';
 import MoneyOwed from './components/MoneyOwed';
 import InviteBanner from './components/InviteBanner';
 import api, { describeError, setClerkTokenGetter } from './api';
@@ -40,6 +41,7 @@ import {
   IconCheck,
   IconTrendDown,
   IconContact,
+  IconRoute,
   IconScale,
   IconInvoice,
   IconMenu,
@@ -77,6 +79,7 @@ const PAGES = [
   // Only where business tools are on (Workspace page).
   { id: 'invoices', label: 'Invoices & Estimates', icon: IconInvoice, component: Invoices, business: true },
   { id: 'owed', label: 'Money Owed', icon: IconScale, component: MoneyOwed, business: true },
+  { id: 'mileage', label: 'Mileage', icon: IconRoute, component: Mileage, business: true },
   { id: 'contacts', label: 'Clients & Vendors', icon: IconContact, component: Contacts, business: true },
   { id: 'connect', label: 'Connect Bank', icon: IconBank, component: ConnectBank },
   { id: 'workspace', label: 'Workspace', icon: IconPeople, component: Workspace },

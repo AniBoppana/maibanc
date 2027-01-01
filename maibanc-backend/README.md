@@ -106,6 +106,11 @@ Days are stored as midnight UTC. Requests that depend on the current day take `?
 | PATCH, DELETE | /api/invoices/:id/payments/:paymentId | Match or remove a payment |
 | PUT, DELETE | /api/invoices/:id/repeat | Draft a copy on a schedule (made by the daily job) |
 | GET | /api/books/owed | Money owed to and by the workspace, by how late it is (`?asOf=`) |
+| GET, POST | /api/mileage | A year's trips, rates and totals (`?year=`), log a trip |
+| PATCH, DELETE | /api/mileage/:id | Change or delete a trip |
+| PUT | /api/mileage/rates | Use your own rate per mile from a day to the end of that year |
+| DELETE | /api/mileage/rates/:id | Go back to the IRS rate |
+| GET | /api/mileage/export.csv | The log as a spreadsheet |
 | GET | /api/forecast | All forecast data in one response |
 
 ## Testing with Plaid sandbox

@@ -48,6 +48,8 @@ model Workspace {
   contacts          Contact[]
   invoices          Invoice[]
   businessSettings  BusinessSettings?
+  mileageTrips      MileageTrip[]
+  mileageRates      MileageRate[]
 }
 
 model Membership {
@@ -564,4 +566,35 @@ model RepeatingInvoice {
   invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
 
   @@index([nextDate])
+}
+
+// One drive in the mileage log.
+model MileageTrip {
+  id          String   @id @default(cuid())
+  workspaceId String
+  date        DateTime @db.Date
+  kind        String // business | medical | charity
+  miles       Decimal  @db.Decimal(9, 2)
+  origin      String?
+  destination String?
+  purpose     String
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, date])
+}
+
+// The workspace's own rate per mile, from a day to the end of that year, in
+// place of the IRS rates in services/mileage.ts.
+model MileageRate {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  kind          String
+  effectiveFrom DateTime @db.Date
+  rate          Decimal  @db.Decimal(9, 4) // dollars
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind, effectiveFrom])
 }

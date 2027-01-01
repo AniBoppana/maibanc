@@ -38,3 +38,11 @@ export function today(req: Pick<Request, "query">): Date {
   const parsed = dayInput.safeParse(req.query.today);
   return parsed.success && Math.abs(daysBetween(here, parsed.data)) <= 1 ? parsed.data : here;
 }
+
+/** The year asked for with ?year=, or the one it is for the person asking. Null if it is not a year. */
+export function yearOf(req: Pick<Request, "query">): number | null {
+  if (req.query.year === undefined) return today(req).getUTCFullYear();
+  const year = Number(req.query.year);
+  return Number.isInteger(year) && year >= 1900 && year <= 2200 ? year : null;
+}
+export const yearRange = (year: number) => ({ from: toDay(`${year}-01-01`), to: toDay(`${year}-12-31`) });

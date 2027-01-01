@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import { owedDueDates } from "../src/services/bills";
 import { invoiceTotals } from "../src/services/invoices";
+import { rateOn } from "../src/services/mileage";
 import { newDatabase, signUp, skip, startApp, url } from "./helpers";
 
 // Tools for running a business, checked against answers worked out by hand.
@@ -329,4 +330,39 @@ test("money owed is sorted by how late it is", { skip }, async () => {
   // The day after, the 70 has arrived.
   assert.equal((await ok("GET", "/api/books/owed?asOf=2026-07-01", undefined, studio)).receivable.total, 654_321.5);
   assert.equal((await call("GET", "/api/books/owed?asOf=soon", undefined, studio)).status, 400);
+});
+
+test("the rate for a drive depends on its day and whose rate applies", () => {
+  const on = (date: string, own: any[] = [], kind: any = "business") => rateOn(kind, new Date(date), own)?.rate ?? null;
+  // From irs.gov: 72.5 cents until June 2026, 76 from July, 76.5 in 2027.
+  assert.deepEqual(["2025-12-31", "2026-06-30", "2026-07-01", "2026-12-31", "2027-01-01"].map((d) => on(d)), [0.7, 0.725, 0.76, 0.76, 0.765]);
+  assert.deepEqual([on("2026-07-01", [], "medical"), on("2026-07-01", [], "charity")], [0.235, 0.14]);
+  assert.deepEqual([on("2028-01-01"), on("2022-12-31")], [null, null], "no rate is made up");
+  const own = [{ kind: "business", effectiveFrom: new Date("2026-03-01"), rate: 0.6 }];
+  assert.deepEqual(["2026-02-28", "2026-03-01", "2026-12-31", "2027-01-01"].map((d) => on(d, own)), [0.725, 0.6, 0.6, 0.765], "one's own rate lasts the year");
+});
+
+test("mileage adds up by rate", { skip }, async () => {
+  const add = (date: string, miles: number, extra = {}) => ok("POST", "/api/mileage", { date, miles, purpose: "Client visit", ...extra });
+  await add("2026-06-30", 100.4);
+  await add("2026-07-01", 10);
+  const trip = (await add("2026-07-02", 20.3)).trip.id;
+  await add("2026-07-02", 50, { kind: "charity", purpose: "=Food bank" });
+  const year = async (y = 2026) => (await ok("GET", `/api/mileage?year=${y}`)).totals.map((t: any) => [t.kind, t.miles, t.amount]);
+  // 100.4 at 0.725 is 72.79; 30.3 at 0.76 is 23.028; 50 at 0.14 is 7.
+  assert.deepEqual(await year(), [["business", 130.7, 95.82], ["medical", 0, 0], ["charity", 50, 7]]);
+  const { id } = (await ok("PUT", "/api/mileage/rates", { kind: "business", from: "2026-01-01", rate: 0.5 })).rate;
+  assert.deepEqual((await year())[0], ["business", 130.7, 65.35]);
+  await ok("DELETE", `/api/mileage/rates/${id}`);
+  await ok("PATCH", `/api/mileage/${trip}`, { miles: 20 });
+  assert.deepEqual((await year())[0], ["business", 130.4, 95.59]);
+
+  await add("2028-01-05", 9);
+  assert.equal((await ok("GET", "/api/mileage?year=2028")).totals[0].missingRate, true);
+  const csv = (await call("GET", "/api/mileage/export.csv?year=2026")).text;
+  assert.match(csv, /"2026-06-30","business","Client visit","","",100.4,0.725/);
+  assert.match(csv, /"'=Food bank"/, "never a formula");
+  for (const bad of [{ miles: 0 }, { date: "2026-02-30" }, { purpose: "" }, { kind: "fun" }]) {
+    assert.equal((await call("POST", "/api/mileage", { date: "2026-01-01", miles: 1, purpose: "x", ...bad })).status, 400);
+  }
 });

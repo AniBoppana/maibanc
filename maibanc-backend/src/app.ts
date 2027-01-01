@@ -24,6 +24,7 @@ import { reportsRouter } from "./routes/reports";
 import { billsRouter } from "./routes/bills";
 import { contactsRouter } from "./routes/contacts";
 import { booksRouter } from "./routes/books";
+import { mileageRouter } from "./routes/mileage";
 import { invoicesRouter } from "./routes/invoices";
 import { debtsRouter } from "./routes/debts";
 import { reconciliationsRouter } from "./routes/reconciliations";
@@ -105,6 +106,7 @@ export const workspaceRoutes: [string, Router][] = [
   ["/api/contacts", contactsRouter],
   ["/api/invoices", invoicesRouter],
   ["/api/books", booksRouter],
+  ["/api/mileage", mileageRouter],
 ];
 for (const [path, router] of workspaceRoutes) app.use(path, router);
 

@@ -76,6 +76,8 @@ function createClient() {
       invoicePayment: {
         amount: { needs: { amount: true }, compute: (r) => num(r.amount) },
       },
+      mileageTrip: { miles: { needs: { miles: true }, compute: (r) => num(r.miles) } },
+      mileageRate: { rate: { needs: { rate: true }, compute: (r) => num(r.rate) } },
     },
   });
 }
