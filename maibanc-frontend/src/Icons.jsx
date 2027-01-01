@@ -196,3 +196,15 @@ export function IconInvoice({ className }) {
     </svg>
   );
 }
+
+export function IconScale({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <line x1="12" y1="4" x2="12" y2="20" />
+      <line x1="8" y1="20" x2="16" y2="20" />
+      <line x1="5.5" y1="7" x2="18.5" y2="7" />
+      <path d="M2.8 14l2.7-7 2.7 7a2.8 2.8 0 0 1-5.4 0z" />
+      <path d="M15.8 14l2.7-7 2.7 7a2.8 2.8 0 0 1-5.4 0z" />
+    </svg>
+  );
+}

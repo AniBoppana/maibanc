@@ -119,6 +119,8 @@ const ROUTES: Record<string, Case> = {
   "POST /api/bills/:id/pay": { path: (i) => `/api/bills/${i.bill}/pay`, body: () => ({ dueDate: day }) },
   "POST /api/bills/:id/skip": { path: (i) => `/api/bills/${i.bill}/skip`, body: () => ({ dueDate: day }) },
   "POST /api/bills/:id/undo": { path: (i) => `/api/bills/${i.bill}/undo` },
+  "GET /api/bills/:id/matches": { path: (i) => `/api/bills/${i.bill}/matches` },
+  "PATCH /api/bills/:id/payments/:paymentId": { path: (i) => `/api/bills/${i.bill}/payments/${i.part}`, body: (i) => ({ transactionId: i.cashTransaction }), status: 204 },
 
   "GET /api/debts": {},
   "PUT /api/debts/:id": { path: (i) => `/api/debts/${i.card}`, body: () => ({ annualRate: 20, minimumPayment: 25 }) },
@@ -145,6 +147,8 @@ const ROUTES: Record<string, Case> = {
   "DELETE /api/invoices/:id/payments/:paymentId": { path: (i) => `/api/invoices/${i.invoice}/payments/${i.payment}`, status: 204 },
   "PUT /api/invoices/:id/repeat": { path: (i) => `/api/invoices/${i.invoice}/repeat`, body: () => ({ frequency: "monthly", nextDate: day }), status: 204 },
   "DELETE /api/invoices/:id/repeat": { path: (i) => `/api/invoices/${i.invoice}/repeat`, status: 204 },
+
+  "GET /api/books/owed": {},
 };
 // These work for anyone signed in, so they are tested one by one below.
 const PERSONAL = ["GET /api/workspaces", "POST /api/workspaces", "POST /api/invitations/lookup", "POST /api/invitations/accept"];
@@ -215,8 +219,10 @@ async function seed() {
   const bill = await prisma.bill.create({
     data: {
       ...scoped, name: "secret bill", amount: 5, frequency: "monthly", firstDue: new Date(day), nextDue: new Date(day),
-      payments: { create: { dueDate: new Date("2020-01-01"), amount: 5 } },
+      payments: { create: { dueDate: new Date("2020-01-01"), amount: 5 } }, parts: { create: { dueDate: new Date(day), paidOn: new Date(day), amount: 1 } },
+      billedDays: 0, owedFrom: new Date(day), reference: "secret reference",
     },
+    include: { parts: true },
   });
   const contact = await prisma.contact.create({ data: { ...scoped, name: "secret client", notes: "secret note" } });
   const spare = await prisma.contact.create({ data: { ...scoped, name: "secret vendor", isVendor: true } });
@@ -236,7 +242,7 @@ async function seed() {
   return {
     people, personal, workspace, outsiderWorkspace, member: memberIds.bookkeeper, item: item.id, account: account.id, card: card.id,
     transaction: transaction.id, budget: budget.id, rule: rule.id, goal: goal.id, group: group.id, invitation: invitation.id,
-    cash: cash.id, cashTransaction: cashTransaction.id, reconciliation: reconciliation.id, bill: bill.id,
+    cash: cash.id, cashTransaction: cashTransaction.id, reconciliation: reconciliation.id, bill: bill.id, part: bill.parts[0].id,
     contact: contact.id, spare: spare.id, deposit: deposit.id, invoice: sent.id, payment: sent.payments[0].id, estimate: estimate.id,
   };
 }
@@ -337,7 +343,7 @@ test("a customer cannot read or change another customer's data on any route", { 
         prisma.membership.findMany({ where }), prisma.invitation.findMany({ where }), prisma.auditEntry.findMany({ where }),
         prisma.plaidItem.findMany({ where, include: { accounts: { include: { transactions: { include: { splits: true } }, holdings: true, reconciliations: true, debtTerms: true } } } }),
         prisma.budget.findMany({ where }), prisma.categoryRule.findMany({ where }), prisma.savingsGoal.findMany({ where }), prisma.groupedCategory.findMany({ where }),
-        prisma.bill.findMany({ where, include: { payments: true } }),
+        prisma.bill.findMany({ where, include: { payments: true, parts: true } }),
         prisma.contact.findMany({ where }), prisma.businessSettings.findMany({ where }),
         prisma.invoice.findMany({ where, include: { lines: true, payments: true, repeat: true } }),
       ])

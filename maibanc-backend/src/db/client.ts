@@ -47,6 +47,7 @@ function createClient() {
       },
       bill: { amount: { needs: { amount: true }, compute: (r) => num(r.amount) } },
       billPayment: { amount: { needs: { amount: true }, compute: (r) => num(r.amount) } },
+      billPartPayment: { amount: { needs: { amount: true }, compute: (r) => num(r.amount) } },
       reconciliation: {
         openingBalance: { needs: { openingBalance: true }, compute: (r) => num(r.openingBalance) },
         closingBalance: { needs: { closingBalance: true }, compute: (r) => num(r.closingBalance) },

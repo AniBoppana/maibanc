@@ -26,6 +26,8 @@ export async function moveAccount(accountId: string, target: { id: string; isBus
       where: { transaction: { accountId } },
       data: { transactionId: null, addedTransaction: false, setCountsAs: false },
     }),
+    prisma.billPayment.updateMany({ where: { transaction: { accountId } }, data: { transactionId: null, setCountsAs: false } }),
+    prisma.billPartPayment.updateMany({ where: { transaction: { accountId } }, data: { transactionId: null, setCountsAs: false } }),
     prisma.bill.updateMany({ where: { accountId }, data: { accountId: null } }),
     prisma.savingsGoal.updateMany({ where: { linkedAccountId: accountId }, data: { linkedAccountId: null } }),
   ]);

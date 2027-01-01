@@ -81,8 +81,9 @@ contactsRouter.delete("/:id", async (req, res) => {
     res.status(404).json({ error: "Contact not found." });
     return;
   }
-  if (await prisma.invoice.count({ where: { contactId: contact.id } })) {
-    res.status(409).json({ error: `${contact.name} has invoices or estimates. Archive them instead, which keeps the history.` });
+  const where = { contactId: contact.id };
+  if ((await prisma.invoice.count({ where })) + (await prisma.bill.count({ where })) > 0) {
+    res.status(409).json({ error: `${contact.name} has invoices, estimates or bills. Archive them instead, which keeps the history.` });
     return;
   }
   await prisma.contact.delete({ where: { id: contact.id } });

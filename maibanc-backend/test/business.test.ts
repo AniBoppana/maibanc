@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { owedDueDates } from "../src/services/bills";
 import { invoiceTotals } from "../src/services/invoices";
 import { newDatabase, signUp, skip, startApp, url } from "./helpers";
 
@@ -253,4 +254,79 @@ test("moving an account undoes matches that would cross workspaces", { skip }, a
   await ok("PATCH", `/api/accounts/${bank}/workspace`, { workspaceId: personal });
   const invoice = await view(id);
   assert.deepEqual([invoice.status, invoice.payments[0].transaction], ["paid", null]);
+});
+
+const addBill = async (body: object) => (await ok("POST", "/api/bills", { frequency: "once", ...body })).bill.id as string;
+const findBill = async (id: string) => (await ok("GET", "/api/bills")).bills.find((b: any) => b.id === id);
+
+test("a vendor's bill is paid in parts, each matched or not", { skip }, async () => {
+  const vendor = (await ok("POST", "/api/contacts", { name: "Print shop", isVendor: true })).contact.id;
+  const bank = await addAccount("Bill bank", 1000);
+  const transfer = await addTransaction(bank, "2026-07-10", 40, { category: "TRANSFER_OUT", name: "PRINT SHOP" });
+  const spent = async () => (await ok("GET", "/api/reports/cash-flow?from=2026-07-01&to=2026-07-31")).result.totalExpenses;
+  const due = { name: "Brochures", amount: 100, nextDue: "2026-07-31", category: "Advertising", contactId: vendor };
+  assert.equal((await call("POST", "/api/bills", { ...due, frequency: "once", billedOn: "2026-08-01" })).status, 400);
+  const id = await addBill({ ...due, billedOn: "2026-07-01", reference: "A-9" });
+  const state = async () => {
+    const b = await findBill(id);
+    return [b.nextDue, b.left, b.parts.length, b.payments.length];
+  };
+  assert.deepEqual([(await findBill(id)).billedOn, (await findBill(id)).vendor.name], ["2026-07-01", "Print shop"]);
+  assert.equal((await ok("GET", `/api/bills/${id}/matches`)).matches[0].id, transfer);
+
+  await ok("POST", `/api/bills/${id}/pay`, { dueDate: "2026-07-31", transactionId: transfer, part: true });
+  assert.deepEqual(await state(), ["2026-07-31", 60, 1, 0]);
+  assert.equal(await spent(), 40, "a transfer that paid a bill is spending");
+  const more = (amount: number) => call("POST", `/api/bills/${id}/pay`, { dueDate: "2026-07-31", amount, part: true, paidOn: "2026-07-20" });
+  const both = await Promise.all([more(60), more(60)]);
+  assert.deepEqual(both.map((r) => r.status).sort(), [200, 409], "the last part settles it, once");
+  assert.deepEqual(await state(), [null, null, 1, 1]);
+
+  const other = await addTransaction(bank, "2026-07-21", 50);
+  const last = (await findBill(id)).payments[0];
+  assert.equal((await call("PATCH", `/api/bills/${id}/payments/${last.id}`, { transactionId: other })).status, 409, "60 is more than 50");
+  await ok("POST", `/api/bills/${id}/undo`);
+  assert.deepEqual(await state(), ["2026-07-31", 60, 1, 0]);
+  await ok("POST", `/api/bills/${id}/undo`);
+  assert.deepEqual(await state(), ["2026-07-31", 100, 0, 0]);
+  assert.equal(await spent(), 50, "no longer matched, so a transfer again");
+  assert.equal((await call("DELETE", `/api/contacts/${vendor}`)).status, 409);
+});
+
+test("due dates count as owed from when they were billed", () => {
+  const d = (s: string) => new Date(s);
+  const rent = {
+    amount: 900, frequency: "monthly", firstDue: d("2026-01-31"), nextDue: d("2026-03-31"), billedDays: 10, owedFrom: d("2026-02-28"), parts: [],
+    payments: [
+      { dueDate: d("2026-02-28"), paidOn: d("2026-02-27"), amount: 910 },
+      { dueDate: d("2026-01-31"), paidOn: d("2026-01-31"), amount: 900 }, // before it counted as owed
+    ],
+  };
+  const list = (until: string) => owedDueDates(rent, d(until)).map((o) => [o.dueDate, o.billedOn].map((x) => x.toISOString().slice(5, 10)).concat(String(o.amount)));
+  const settled = ["02-28", "02-18", "910"];
+  assert.deepEqual(list("2026-03-20"), [settled]);
+  assert.deepEqual(list("2026-05-01"), [settled, ["03-31", "03-21", "900"], ["04-30", "04-20", "900"]]);
+  assert.deepEqual(owedDueDates({ ...rent, billedDays: null }, d("2026-05-01")), [], "only a reminder");
+});
+
+test("money owed is sorted by how late it is", { skip }, async () => {
+  const studio = (await call("POST", "/api/workspaces", { name: "Ageing" }, personal)).body.workspace.id;
+  const client = await addClient("Slow", studio);
+  // As of 30 June 2026: due 30 June, 1 day, 30, 31, 61 and 91 days before it.
+  for (const [due, amount] of [["2026-06-30", 1], ["2026-06-29", 20], ["2026-05-31", 300], ["2026-05-30", 4000], ["2026-04-30", 50_000], ["2026-03-31", 600_000.5]] as const) {
+    await addInvoice(client, "2026-03-01", due, amount, {}, studio);
+  }
+  const partly = await addInvoice(client, "2026-06-01", "2026-06-29", 100, {}, studio);
+  await ok("POST", `/api/invoices/${partly}/payments`, { amount: 30, paidOn: "2026-06-15" }, studio);
+  await ok("POST", `/api/invoices/${partly}/payments`, { amount: 70, paidOn: "2026-07-01" }, studio);
+  await ok("POST", "/api/bills", { name: "Supplies", amount: 75, frequency: "once", nextDue: "2026-06-15", billedOn: "2026-06-01" }, studio);
+  await ok("POST", "/api/bills", { name: "Only a reminder", amount: 9, frequency: "once", nextDue: "2026-06-15" }, studio);
+
+  const { receivable, payable } = await ok("GET", "/api/books/owed?asOf=2026-06-30", undefined, studio);
+  assert.deepEqual(receivable.ages.map((a: any) => a.amount), [1, 390, 4000, 50_000, 600_000.5]);
+  assert.equal(receivable.total, 654_391.5);
+  assert.deepEqual([payable.ages.map((a: any) => a.amount), payable.total], [[0, 75, 0, 0, 0], 75]);
+  // The day after, the 70 has arrived.
+  assert.equal((await ok("GET", "/api/books/owed?asOf=2026-07-01", undefined, studio)).receivable.total, 654_321.5);
+  assert.equal((await call("GET", "/api/books/owed?asOf=soon", undefined, studio)).status, 400);
 });

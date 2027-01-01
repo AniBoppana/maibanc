@@ -10,15 +10,16 @@ import { round2, sumMoney } from "./money";
  * several invoices or bills, up to its own amount.
  */
 export type Direction = "in" | "out";
-type Linked = { invoicePayments: { amount: number }[] };
+type Payments = { amount: number }[];
+type Linked = { invoicePayments: Payments; billPayments: Payments; billParts: Payments };
 
-export const linkedPayments = {
-  invoicePayments: { select: { id: true, amount: true } },
-} as const;
+const amounts = { select: { amount: true } } as const;
+export const linkedPayments = { invoicePayments: amounts, billPayments: amounts, billParts: amounts } as const;
+const linked = (t: Linked) => [...t.invoicePayments, ...t.billPayments, ...t.billParts];
 
 /** How much of a transaction is not matched to anything yet. */
 export const unmatchedAmount = (t: Linked & { amount: number }) =>
-  round2(Math.abs(t.amount) - sumMoney(t.invoicePayments.map((p) => p.amount)));
+  round2(Math.abs(t.amount) - sumMoney(linked(t).map((p) => p.amount)));
 
 const sign = (direction: Direction) => (direction === "in" ? { lt: 0 } : { gt: 0 });
 
@@ -72,5 +73,5 @@ export async function countAs(tx: Tx, t: NonNullable<Awaited<ReturnType<typeof c
 export async function releaseTransaction(tx: Tx, payment: { transactionId: string | null; setCountsAs: boolean }) {
   if (!payment.transactionId || !payment.setCountsAs) return;
   const t = await tx.transaction.findUnique({ where: { id: payment.transactionId }, include: linkedPayments });
-  if (t && t.invoicePayments.length === 0) await tx.transaction.update({ where: { id: t.id }, data: { countsAs: null } });
+  if (t && linked(t).length === 0) await tx.transaction.update({ where: { id: t.id }, data: { countsAs: null } });
 }

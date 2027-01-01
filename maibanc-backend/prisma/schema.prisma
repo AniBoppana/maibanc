@@ -232,6 +232,8 @@ model Transaction {
   reassignedAccount Account?           @relation("ReassignedAccount", fields: [reassignedAccountId], references: [id], onDelete: SetNull)
   splits            TransactionSplit[]
   invoicePayments   InvoicePayment[]
+  billPayments      BillPayment[]
+  billParts         BillPartPayment[]
   reconciliation    Reconciliation?    @relation(fields: [reconciliationId], references: [id], onDelete: SetNull)
 
   @@index([accountId])
@@ -348,27 +350,60 @@ model Bill {
   firstDue    DateTime  @db.Date
   nextDue     DateTime? @db.Date // null once a one-time bill is settled
   remindDays  Int       @default(3)
+  contactId   String? // the vendor
+  reference   String? // the vendor's own number for it
+  // Set when the bill counts as money owed, not only as a reminder: each due
+  // date is owed from this many days before it. Only due dates from owedFrom on
+  // count, so turning it on leaves earlier ones alone.
+  billedDays  Int?
+  owedFrom    DateTime? @db.Date
   createdAt   DateTime  @default(now())
 
-  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  account   Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  contact   Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
   payments  BillPayment[]
+  parts     BillPartPayment[]
 
   @@index([workspaceId])
+  @@index([contactId])
 }
 
-// One settled due date: paid, or skipped (no paidOn).
+// One settled due date: paid, or skipped (no paidOn). With a transaction, it is
+// the same money as that bank transaction, as for InvoicePayment.
 model BillPayment {
-  id        String    @id @default(cuid())
-  billId    String
-  dueDate   DateTime  @db.Date
-  paidOn    DateTime? @db.Date
-  amount    Decimal   @db.Decimal(19, 4)
-  createdAt DateTime  @default(now())
+  id            String    @id @default(cuid())
+  billId        String
+  dueDate       DateTime  @db.Date
+  paidOn        DateTime? @db.Date
+  amount        Decimal   @db.Decimal(19, 4) // the last payment; any before it are in BillPartPayment
+  transactionId String?
+  setCountsAs   Boolean   @default(false)
+  createdAt     DateTime  @default(now())
 
-  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  bill        Bill         @relation(fields: [billId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
 
   @@unique([billId, dueDate])
+  @@index([transactionId])
+}
+
+// Part of a due date paid before the rest, which leaves it open.
+model BillPartPayment {
+  id            String   @id @default(cuid())
+  billId        String
+  dueDate       DateTime @db.Date
+  paidOn        DateTime @db.Date
+  amount        Decimal  @db.Decimal(19, 4)
+  transactionId String?
+  setCountsAs   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  bill        Bill         @relation(fields: [billId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([billId])
+  @@index([transactionId])
 }
 
 // Checking an account against a bank statement. Open until completedAt is set,
@@ -418,6 +453,7 @@ model Contact {
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   invoices  Invoice[]
+  bills     Bill[]
 
   @@index([workspaceId])
 }

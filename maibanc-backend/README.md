@@ -84,7 +84,9 @@ Days are stored as midnight UTC. Requests that depend on the current day take `?
 | DELETE | /api/budgets/:id | Delete a budget |
 | GET, POST | /api/bills | List bills and suggestions, add a bill |
 | PATCH, DELETE | /api/bills/:id | Change or delete a bill |
-| POST | /api/bills/:id/pay, /skip, /undo | Record a due date as paid or skipped, or take that back |
+| POST | /api/bills/:id/pay, /skip, /undo | Record a due date as paid, partly paid or skipped, or take that back |
+| GET | /api/bills/:id/matches | Bank transactions that could be its payment |
+| PATCH | /api/bills/:id/payments/:paymentId | Match a payment to a bank transaction |
 | GET, POST | /api/reconciliations | List statements, start one |
 | GET, DELETE | /api/reconciliations/:id | One statement and its candidates, cancel or undo it |
 | PUT | /api/reconciliations/:id/transactions | Set which transactions are ticked |
@@ -103,6 +105,7 @@ Days are stored as midnight UTC. Requests that depend on the current day take `?
 | POST | /api/invoices/:id/payments | Record a payment, matched to a transaction or not |
 | PATCH, DELETE | /api/invoices/:id/payments/:paymentId | Match or remove a payment |
 | PUT, DELETE | /api/invoices/:id/repeat | Draft a copy on a schedule (made by the daily job) |
+| GET | /api/books/owed | Money owed to and by the workspace, by how late it is (`?asOf=`) |
 | GET | /api/forecast | All forecast data in one response |
 
 ## Testing with Plaid sandbox

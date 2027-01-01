@@ -2,6 +2,7 @@ import { Router, type Request, type Response } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
 import { audit, dollars } from "../middleware/audit";
+import { attempt, Refusal } from "../middleware/refusal";
 import { dueAfter, FREQUENCIES } from "../services/bills";
 import { addDays, dayInput, daysBetween, dayString, today } from "../services/dates";
 import {
@@ -14,25 +15,15 @@ import { positiveMoney, round2 } from "../services/money";
 /** Invoices and estimates, and what has been paid on them. Nothing here sends anything to the client. */
 export const invoicesRouter = Router();
 
-/** Stops a change, with the reason to show. Thrown inside a database transaction, it also undoes what was done so far. */
-class Refusal extends Error {
-  constructor(readonly status: number, message: string) {
-    super(message);
-  }
-}
 const NOT_FOUND = () => new Refusal(404, "Invoice not found.");
 
-/** Runs a change, answering a Refusal with its message. */
-async function attempt<T>(res: Response, work: () => Promise<T>): Promise<T | undefined> {
-  try {
-    return await work();
-  } catch (err: any) {
-    if (err instanceof Refusal) res.status(err.status).json({ error: err.message });
-    else if (err?.code === "P2002") res.status(409).json({ error: "That number is already used." });
-    else throw err;
-    return undefined;
-  }
-}
+/** As attempt, for changes that can run into a number already in use. */
+const attemptNumbered = <T>(res: Response, work: () => Promise<T>) =>
+  attempt(res, () =>
+    work().catch((err) => {
+      throw err?.code === "P2002" ? new Refusal(409, "That number is already used.") : err;
+    })
+  );
 
 /** Loads the invoice in the URL and holds it, so that two payments at once cannot both see it unpaid. */
 async function lockOwn(tx: Tx, req: Request<any>) {
@@ -168,7 +159,7 @@ async function readInvoice(req: Request<any>, body: unknown) {
  * Starts a draft. Without a number, it gets the next one.
  */
 invoicesRouter.post("/", async (req, res) => {
-  const created = await attempt(res, async () => {
+  const created = await attemptNumbered(res, async () => {
     const kind = z.enum(INVOICE_KINDS).default("invoice").safeParse(req.body?.kind);
     if (!kind.success) throw new Refusal(400, "Choose an invoice or an estimate.");
     const { data, lines } = await readInvoice(req, req.body);
@@ -234,7 +225,7 @@ invoicesRouter.get("/:id", async (req, res) => {
 
 /** PUT /api/invoices/:id — the same body as for a new one, replacing everything. */
 invoicesRouter.put("/:id", async (req, res) => {
-  const updated = await attempt(res, async () => {
+  const updated = await attemptNumbered(res, async () => {
     const { data, lines } = await readInvoice(req, req.body);
     return prisma.$transaction(async (tx) => {
       const current = await lockOwn(tx, req);
