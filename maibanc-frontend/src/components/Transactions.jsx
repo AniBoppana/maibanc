@@ -1,7 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api, { describeError } from '../api';
 import { Fragment, useEffect, useState } from 'react';
-import { formatCategory } from '../format';
+import { formatCategory, storedCategory } from '../format';
 import { useWorkspace } from '../workspace';
 import { Field } from './Form';
 import { useTags } from '../useTags';
@@ -16,14 +16,14 @@ const TAX_CATEGORIES = [
   { value: 'MEDICAL', label: 'Medical' },
   { value: 'EDUCATION', label: 'Education' },
   { value: 'HOME_OFFICE', label: 'Home Office' },
-  { value: 'MILEAGE_TRAVEL', label: 'Mileage/Travel' },
+  { value: 'MILEAGE_TRAVEL', label: 'Mileage & Travel' },
 ];
 
 const COUNTS_AS = [
-  { value: '', label: 'Counts as: automatic' },
-  { value: 'income', label: 'Counts as: income' },
-  { value: 'spend', label: 'Counts as: spending or refund' },
-  { value: 'transfer', label: 'Counts as: transfer (ignored)' },
+  { value: '', label: 'Type: Automatic' },
+  { value: 'income', label: 'Type: Income' },
+  { value: 'spend', label: 'Type: Spending' },
+  { value: 'transfer', label: 'Type: Transfer' },
 ];
 
 const COMMON_CATEGORIES = [
@@ -116,7 +116,7 @@ function EditableCategory({ txn, knownCategories, onSave, disabled }) {
               setValue(e.target.value);
             }
           }}
-          className="mc-select w-full py-1 text-[12px]"
+          className="mc-select mc-select-sm w-full"
         >
           <option value="">Uncategorized</option>
           {options.map((opt) => (
@@ -137,7 +137,7 @@ function EditableCategory({ txn, knownCategories, onSave, disabled }) {
               if (e.key === 'Escape') setEditing(false);
             }}
             placeholder="Custom category name"
-            className="mc-input flex-1 py-1 text-[12px]"
+            className="mc-input mc-input-sm min-w-0 flex-1"
           />
           <button
             type="button"
@@ -145,21 +145,21 @@ function EditableCategory({ txn, knownCategories, onSave, disabled }) {
               setMode('select');
               setValue(options.includes(effective) ? effective : '');
             }}
-            className="whitespace-nowrap font-body text-[11px] text-charcoal-soft hover:underline"
+            className="whitespace-nowrap font-body text-[12px] text-charcoal-soft hover:underline"
           >
             Use list
           </button>
         </div>
       )}
-      <label className="flex items-center gap-1.5 font-body text-[10.5px] text-charcoal-soft">
+      <label className="flex items-center gap-1.5 font-body text-[11.5px] text-charcoal-soft">
         <input type="checkbox" checked={createRule} onChange={(e) => setCreateRule(e.target.checked)} />
         Always categorize "{txn.merchantName ?? txn.name}" this way
       </label>
       <div className="flex gap-2">
-        <button onClick={commit} className="font-body text-[11px] font-semibold text-green">
+        <button onClick={commit} className="font-body text-[12px] font-semibold text-green">
           Save
         </button>
-        <button onClick={() => setEditing(false)} className="font-body text-[11px] text-charcoal-soft">
+        <button onClick={() => setEditing(false)} className="font-body text-[12px] text-charcoal-soft">
           Cancel
         </button>
       </div>
@@ -167,12 +167,12 @@ function EditableCategory({ txn, knownCategories, onSave, disabled }) {
   );
 }
 
-function SplitEditor({ txn, onSave, onCancel }) {
+function SplitEditor({ txn, knownCategories, onSave, onCancel }) {
   const [rows, setRows] = useState(
     txn.splits?.length > 0
-      ? txn.splits.map((s) => ({ category: s.category, amount: String(s.amount) }))
+      ? txn.splits.map((s) => ({ category: formatCategory(s.category), amount: String(s.amount) }))
       : [
-          { category: txn.userCategory ?? txn.category ?? '', amount: String(txn.amount) },
+          { category: formatCategory(txn.userCategory ?? txn.category) ?? '', amount: String(txn.amount) },
           { category: '', amount: '0' },
         ]
   );
@@ -184,7 +184,7 @@ function SplitEditor({ txn, onSave, onCancel }) {
 
   return (
     <div className="mc-card mt-2 space-y-2 border-line bg-cream p-4">
-      <p className="font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+      <p className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
         Split {money(txn.amount)} across categories
       </p>
       {rows.map((row, i) => (
@@ -194,19 +194,19 @@ function SplitEditor({ txn, onSave, onCancel }) {
             value={row.category}
             onChange={(e) => updateRow(i, 'category', e.target.value)}
             placeholder="Category"
-            className="mc-input flex-1 py-1 text-[12px]"
+            className="mc-input mc-input-sm min-w-0 flex-1"
           />
           <input
             type="number"
             step="0.01"
             value={row.amount}
             onChange={(e) => updateRow(i, 'amount', e.target.value)}
-            className="mc-input w-28 py-1 text-[12px]"
+            className="mc-input mc-input-sm w-28"
           />
           <button
             onClick={() => setRows((r) => r.filter((_, idx) => idx !== i))}
             disabled={rows.length <= 2}
-            className="font-body text-[11px] text-negative disabled:opacity-30"
+            className="font-body text-[12px] text-negative disabled:opacity-30"
           >
             Remove
           </button>
@@ -214,17 +214,17 @@ function SplitEditor({ txn, onSave, onCancel }) {
       ))}
       <button
         onClick={() => setRows((r) => [...r, { category: '', amount: '0' }])}
-        className="font-body text-[11.5px] font-semibold text-charcoal hover:underline"
+        className="font-body text-[12px] font-semibold text-charcoal hover:underline"
       >
         + Add category
       </button>
-      <div className={`font-body text-[11.5px] ${diff === 0 ? 'text-charcoal-soft' : 'text-negative'}`}>
+      <div className={`font-body text-[12px] ${diff === 0 ? 'text-charcoal-soft' : 'text-negative'}`}>
         {diff === 0 ? 'Splits match the transaction total.' : `Off by ${money(Math.abs(diff))} ${diff > 0 ? 'over' : 'under'}.`}
       </div>
       <div className="flex gap-3">
         <button
           onClick={() =>
-            onSave(rows.filter((r) => r.category.trim()).map((r) => ({ category: r.category.trim(), amount: parseFloat(r.amount) || 0 })))
+            onSave(rows.filter((r) => r.category.trim()).map((r) => ({ category: storedCategory(r.category, knownCategories), amount: parseFloat(r.amount) || 0 })))
           }
           disabled={diff !== 0 || rows.filter((r) => r.category.trim()).length < 2}
           className="mc-btn-primary py-1.5 text-[12px] disabled:opacity-40"
@@ -269,7 +269,7 @@ function RulesPanel() {
                 </span>
                 {canEdit && <button
                   onClick={() => deleteRule.mutate(rule.id)}
-                  className="font-body text-[11.5px] font-semibold text-negative hover:underline"
+                  className="font-body text-[12px] font-semibold text-negative hover:underline"
                 >
                   Remove
                 </button>}
@@ -400,8 +400,10 @@ export default function Transactions({ params } = {}) {
     onSettled: invalidateAll,
   });
 
+  const allCategories = [...new Set([...(categories ?? []), ...COMMON_CATEGORIES])];
+
   return (
-    <div className="p-10">
+    <div className="p-8">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="font-display text-2xl font-bold text-charcoal">Transactions</h1>
         {canEdit && <div className="flex gap-3">
@@ -420,6 +422,7 @@ export default function Transactions({ params } = {}) {
 
       {adding && (
         <TransactionForm
+          knownCategories={allCategories}
           accounts={(accounts?.accounts ?? []).filter((a) => a.type !== 'asset')}
           onCancel={() => setAdding(false)}
           onDone={() => {
@@ -438,7 +441,7 @@ export default function Transactions({ params } = {}) {
 
       <div className="mc-card mb-6 grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-5">
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Search
           </span>
           <input
@@ -450,7 +453,7 @@ export default function Transactions({ params } = {}) {
           />
         </label>
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Category
           </span>
           <select value={category} onChange={(e) => setCategory(e.target.value)} className="mc-select w-full">
@@ -463,13 +466,13 @@ export default function Transactions({ params } = {}) {
           </select>
         </label>
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             From
           </span>
           <input type="date" value={fromDate} onChange={(e) => setFromDate(e.target.value)} className="mc-input w-full" />
         </label>
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             To
           </span>
           <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="mc-input w-full" />
@@ -485,30 +488,30 @@ export default function Transactions({ params } = {}) {
         </div>
       )}
 
-      <div className="mc-card p-6">
+      <div className="mc-card p-5">
         {/* table-layout: fixed + the colgroup below already make column overlap
             impossible — long text wraps within its own cell instead of bleeding
             into a neighbor. What genuinely has no fallback is a very narrow
             window: below this width the columns would otherwise be squeezed
             into unreadable slivers, so it scrolls horizontally instead. */}
         <div className="overflow-x-auto">
-          <table className="mc-table mc-table-compact" style={{ minWidth: '700px' }}>
+          <table className="mc-table mc-table-compact" style={{ minWidth: '860px' }}>
           <colgroup>
-            <col style={{ width: '11%' }} />
-            <col style={{ width: '24%' }} />
-            <col style={{ width: '15%' }} />
-            <col style={{ width: '12%' }} />
+            <col style={{ width: '8%' }} />
+            <col style={{ width: '25%' }} />
+            <col style={{ width: '14%' }} />
+            <col style={{ width: '17%' }} />
             <col style={{ width: '19%' }} />
             <col style={{ width: '10%' }} />
-            <col style={{ width: '9%' }} />
+            <col style={{ width: '7%' }} />
           </colgroup>
           <thead>
             <tr>
               <th>Date</th>
               <th>Description</th>
               <th>Category</th>
-              <th>Tax Tag</th>
-              <th>Attributed To</th>
+              <th>Tax Tag & Type</th>
+              <th>Account</th>
               <th className="text-right">Amount</th>
               <th></th>
             </tr>
@@ -524,7 +527,7 @@ export default function Transactions({ params } = {}) {
               transactions.map((txn) => (
                 <Fragment key={txn.id}>
                   <tr>
-                    <td className="mc-tnum whitespace-nowrap align-top font-body text-[11.5px] text-charcoal-soft">
+                    <td className="mc-tnum whitespace-nowrap align-top font-body text-[12px] text-charcoal-soft">
                       {/* Plaid's dates are date-only and always parse as UTC midnight — display
                           them the same way the backend's date filters read them, or a
                           transaction's shown date can disagree with which day it actually
@@ -540,7 +543,7 @@ export default function Transactions({ params } = {}) {
                     </td>
                     <td className="align-top">
                       <div className="font-body text-[12px] text-charcoal">{txn.name}</div>
-                      <div className="font-body text-[10.5px] text-charcoal-soft">{accountLabel(txn.account)}</div>
+                      <div className="font-body text-[11.5px] text-charcoal-soft">{accountLabel(txn.account)}</div>
                       <EditableTags
                         tags={txn.tags ?? []}
                         disabled={!canEdit}
@@ -560,7 +563,7 @@ export default function Transactions({ params } = {}) {
                         value={txn.taxCategory ?? ''}
                         disabled={!canEdit}
                         onChange={(e) => tagMutation.mutate({ id: txn.id, taxCategory: e.target.value })}
-                        className="mc-select w-full py-1 text-[11.5px]"
+                        className="mc-select mc-select-sm w-full"
                       >
                         {TAX_CATEGORIES.map((tc) => (
                           <option key={tc.value} value={tc.value}>
@@ -573,7 +576,7 @@ export default function Transactions({ params } = {}) {
                         disabled={!canEdit}
                         aria-label={`What ${txn.merchantName ?? txn.name} counts as in reports`}
                         onChange={(e) => countsAsMutation.mutate({ id: txn.id, countsAs: e.target.value })}
-                        className="mc-select mt-1 w-full py-1 text-[11.5px]"
+                        className="mc-select mc-select-sm mt-1 w-full"
                       >
                         {COUNTS_AS.map((c) => (
                           <option key={c.value} value={c.value}>
@@ -587,9 +590,9 @@ export default function Transactions({ params } = {}) {
                         value={txn.reassignedAccountId ?? ''}
                         disabled={!canEdit}
                         onChange={(e) => reassignMutation.mutate({ id: txn.id, reassignedAccountId: e.target.value || null })}
-                        className="mc-select w-full py-1 text-[11.5px]"
+                        className="mc-select mc-select-sm w-full"
                       >
-                        <option value="">{accountLabel(txn.account)} (real)</option>
+                        <option value="">{accountLabel(txn.account)} (original)</option>
                         {accounts?.accounts
                           ?.filter((a) => a.id !== txn.accountId)
                           .map((a) => (
@@ -610,14 +613,14 @@ export default function Transactions({ params } = {}) {
                       {!canEdit ? null : txn.splits?.length > 0 ? (
                         <button
                           onClick={() => unsplitMutation.mutate(txn.id)}
-                          className="font-body text-[11px] font-semibold text-negative hover:underline"
+                          className="font-body text-[12px] font-semibold text-negative hover:underline"
                         >
                           Unsplit
                         </button>
                       ) : (
                         <button
                           onClick={() => setSplittingId(splittingId === txn.id ? null : txn.id)}
-                          className="font-body text-[11px] font-semibold text-charcoal hover:underline"
+                          className="font-body text-[12px] font-semibold text-charcoal hover:underline"
                         >
                           Split
                         </button>
@@ -627,20 +630,20 @@ export default function Transactions({ params } = {}) {
                         <div className="mt-1 flex flex-col items-end gap-1">
                           <button
                             onClick={() => setEditingId(editingId === txn.id ? null : txn.id)}
-                            className="font-body text-[11px] font-semibold text-charcoal hover:underline"
+                            className="font-body text-[12px] font-semibold text-charcoal hover:underline"
                           >
                             Edit
                           </button>
                           <button
                             onClick={() => (deletingId === txn.id ? deleteMutation.mutate(txn.id) : setDeletingId(txn.id))}
                             disabled={deleteMutation.isPending}
-                            className="font-body text-[11px] font-semibold text-negative hover:underline"
+                            className="font-body text-[12px] font-semibold text-negative hover:underline"
                           >
                             {deletingId === txn.id ? 'Confirm delete' : 'Delete'}
                           </button>
                         </div>
                       )}
-                      {txn.isReconciled && <div className="mt-1 font-body text-[10.5px] text-green">Reconciled</div>}
+                      {txn.isReconciled && <div className="mt-1 font-body text-[11.5px] text-green">Reconciled</div>}
                     </td>
                   </tr>
                   {editingId === txn.id && (
@@ -662,6 +665,7 @@ export default function Transactions({ params } = {}) {
                       <td colSpan={7}>
                         <SplitEditor
                           txn={txn}
+                          knownCategories={allCategories}
                           onCancel={() => setSplittingId(null)}
                           onSave={(splits) => splitMutation.mutate({ id: txn.id, splits })}
                         />
@@ -694,8 +698,8 @@ export default function Transactions({ params } = {}) {
       </div>
 
       <datalist id="known-categories">
-        {categories?.map((c) => (
-          <option key={c} value={c} />
+        {allCategories.map((c) => (
+          <option key={c} value={formatCategory(c)} />
         ))}
       </datalist>
     </div>

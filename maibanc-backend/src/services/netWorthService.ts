@@ -38,7 +38,7 @@ export async function takeDailySnapshot(workspaceId: string) {
 export async function getNetWorthHistory(workspaceId: string, days = 365) {
   const accounts = await prisma.account.findMany({
     where: { workspaceId, item: { status: { not: "disconnected" } } },
-    include: { snapshots: true },
+    include: { snapshots: true, item: { select: { status: true } } },
   });
 
   const windowStart = new Date();
@@ -89,7 +89,9 @@ export async function getNetWorthHistory(workspaceId: string, days = 365) {
       series.set(key, balanceForDay);
       if (txnByDay.has(key)) earliestTxnGrounded = key;
       // Undo this day's transactions to step to the previous day's balance.
-      running = addMoney(balanceForDay, txnByDay.get(key));
+      // Spending lowers a bank balance but raises what is owed on a card or loan.
+      const spent = txnByDay.get(key) ?? 0;
+      running = addMoney(balanceForDay, LIABILITY_TYPES.includes(account.type) ? -spent : spent);
     }
     perAccountSeries.set(account.id, series);
     // Account types with no transaction activity at all (mortgages,
@@ -103,8 +105,14 @@ export async function getNetWorthHistory(workspaceId: string, days = 365) {
   // history runs out soonest — before that, at least one account's
   // contribution is pure guesswork, not reconstructed from anything real.
   // If no account has any real grounding at all, don't truncate anything.
-  const groundedDates = Array.from(earliestGroundedByAccount.values());
-  const earliestGroundedOverall = groundedDates.length > 0 ? groundedDates.sort().reverse()[0] : dateKey(windowStart);
+  // Accounts kept by hand only decide when there is no bank: a cash wallet
+  // started today must not erase the history of everything else.
+  const startsOf = (manual: boolean) =>
+    accounts
+      .filter((a) => (a.item.status === "manual") === manual)
+      .flatMap((a) => earliestGroundedByAccount.get(a.id) ?? [])
+      .sort();
+  const earliestGroundedOverall = startsOf(false).at(-1) ?? startsOf(true)[0] ?? dateKey(windowStart);
 
   const days_: {
     date: string;

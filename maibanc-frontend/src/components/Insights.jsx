@@ -63,7 +63,7 @@ function InlineChart({ chart }) {
                 <Cell key={entry.label} fill={CHART_PALETTE[i % CHART_PALETTE.length]} />
               ))}
             </Pie>
-            <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12 }} />
+            <Tooltip separator=": " formatter={(v) => v.toLocaleString('en-US')} contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12 }} />
           </PieChart>
         </ResponsiveContainer>
       </div>
@@ -75,10 +75,10 @@ function InlineChart({ chart }) {
       <ResponsiveContainer width="100%" height={200}>
         <BarChart data={chart.data}>
           <CartesianGrid stroke={CHART_LINE} vertical={false} />
-          <XAxis dataKey="label" tick={{ fontSize: 10.5, fill: CHART_CHARCOAL_SOFT }} axisLine={false} tickLine={false} />
-          <YAxis tick={{ fontSize: 10.5, fill: CHART_CHARCOAL_SOFT }} axisLine={false} tickLine={false} />
-          <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12 }} />
-          <Bar dataKey="value" fill="#00bf63" radius={[6, 6, 0, 0]} isAnimationActive={false} />
+          <XAxis dataKey="label" tick={{ fontSize: 11.5, fill: CHART_CHARCOAL_SOFT }} axisLine={false} tickLine={false} />
+          <YAxis tick={{ fontSize: 11.5, fill: CHART_CHARCOAL_SOFT }} axisLine={false} tickLine={false} />
+          <Tooltip separator=": " formatter={(v) => v.toLocaleString('en-US')} contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12 }} />
+          <Bar dataKey="value" name={chart.title || 'Amount'} maxBarSize={56} fill="#00bf63" radius={[6, 6, 0, 0]} isAnimationActive={false} />
         </BarChart>
       </ResponsiveContainer>
     </div>
@@ -109,7 +109,7 @@ export default function Insights() {
       const res = await api.post('/api/insights/chat', { messages: nextMessages });
       setMessages([...nextMessages, { role: 'assistant', content: res.data.reply }]);
     } catch (err) {
-      setError(err.response?.data?.error ?? 'Something went wrong reaching the insights model.');
+      setError(err.response?.data?.error ?? 'Insights could not answer just now. Please try again in a moment.');
     } finally {
       setSending(false);
     }
@@ -117,7 +117,7 @@ export default function Insights() {
 
   if (!canEdit) {
     return (
-      <div className="p-10">
+      <div className="p-8">
         <h1 className="mb-1 font-display text-2xl font-bold text-charcoal">Insights</h1>
         <p className="font-body text-[13.5px] text-charcoal-soft">
           Questions can be asked by owners and bookkeepers. You have view-only access here.
@@ -127,10 +127,10 @@ export default function Insights() {
   }
 
   return (
-    <div className="flex h-screen flex-col p-10">
+    <div className="flex h-(--app-height) flex-col p-8">
       <h1 className="mb-1 font-display text-2xl font-bold text-charcoal">Insights</h1>
       <p className="mb-6 font-body text-[13.5px] text-charcoal-soft">
-        Ask about your real accounts, spending, budgets, and forecast.
+        Ask about your accounts, spending, budgets, and forecast.
       </p>
 
       <div ref={scrollRef} className="mb-4 flex-1 space-y-4 overflow-y-auto pr-1">

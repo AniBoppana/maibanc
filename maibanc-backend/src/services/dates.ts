@@ -10,6 +10,8 @@ const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
 
 export const toDay = (iso: string) => new Date(`${iso}T00:00:00.000Z`);
 export const dayString = (d: Date) => d.toISOString().slice(0, 10);
+/** "Mar 5, 2026", for people to read. */
+export const readableDay = (d: Date) => d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
 export const addDays = (d: Date, days: number) => new Date(d.getTime() + days * DAY_MS);
 export const daysBetween = (from: Date, to: Date) => Math.round((to.getTime() - from.getTime()) / DAY_MS);
 export const monthStart = (d: Date) => new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1));

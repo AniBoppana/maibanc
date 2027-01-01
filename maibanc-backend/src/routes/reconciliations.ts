@@ -3,7 +3,7 @@ import { z } from "zod";
 import { prisma } from "../db/client";
 import { audit, dollars } from "../middleware/audit";
 import { balanceEffect } from "../services/accounts";
-import { dayInput, dayString } from "../services/dates";
+import { dayInput, dayString, readableDay } from "../services/dates";
 import { lockAccount, type Tx } from "../services/manualTransactions";
 import { addMoney, moneyInput } from "../services/money";
 
@@ -90,7 +90,7 @@ reconciliationsRouter.post("/", async (req, res) => {
     }
     const last = await tx.reconciliation.findFirst({ where: { accountId }, orderBy: { statementDate: "desc" } });
     if (last && last.statementDate >= statementDate) {
-      return `This account is already reconciled up to ${dayString(last.statementDate)}. Choose a later statement.`;
+      return `This account is already reconciled up to ${readableDay(last.statementDate)}. Choose a later statement.`;
     }
     const openingBalance = last?.closingBalance ?? parsed.data.openingBalance;
     if (openingBalance === undefined) return "Enter the statement's opening balance.";
@@ -100,7 +100,7 @@ reconciliationsRouter.post("/", async (req, res) => {
     res.status(400).json({ error: result });
     return;
   }
-  audit(res, `Started reconciling ${accountName(account)} to ${dayString(statementDate)}`, result.id);
+  audit(res, `Started reconciling ${accountName(account)} to ${readableDay(statementDate)}`, result.id);
   res.status(201).json({ reconciliation: summary(result) });
 });
 
@@ -200,7 +200,7 @@ reconciliationsRouter.post("/:id/complete", async (req, res) => {
     res.status(409).json({ error: problem });
     return;
   }
-  audit(res, `Reconciled ${accountName(found.account)} to ${dayString(found.statementDate)} at ${dollars(found.closingBalance)}`);
+  audit(res, `Reconciled ${accountName(found.account)} to ${readableDay(found.statementDate)} at ${dollars(found.closingBalance)}`);
   res.status(204).send();
 });
 
@@ -225,6 +225,6 @@ reconciliationsRouter.delete("/:id", async (req, res) => {
     res.status(409).json({ error: "Undo the later statement first." });
     return;
   }
-  audit(res, `${found.completedAt ? "Undid" : "Cancelled"} the reconciliation of ${accountName(found.account)} to ${dayString(found.statementDate)}`);
+  audit(res, `${found.completedAt ? "Undid" : "Cancelled"} the reconciliation of ${accountName(found.account)} to ${readableDay(found.statementDate)}`);
   res.status(204).send();
 });

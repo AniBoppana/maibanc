@@ -70,7 +70,7 @@ function SavingsGoals() {
 
       {canEdit && <form onSubmit={handleCreate} className="mc-card mb-6 grid grid-cols-1 items-end gap-4 p-5 sm:grid-cols-2 lg:grid-cols-5">
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Goal Name
           </span>
           <input
@@ -82,7 +82,7 @@ function SavingsGoals() {
           />
         </label>
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Target Amount
           </span>
           <input
@@ -94,13 +94,13 @@ function SavingsGoals() {
           />
         </label>
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Target Date
           </span>
           <input type="date" value={targetDate} onChange={(e) => setTargetDate(e.target.value)} className="mc-input w-full" />
         </label>
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Linked Account
           </span>
           <select value={linkedAccountId} onChange={(e) => setLinkedAccountId(e.target.value)} className="mc-select w-full">
@@ -136,7 +136,7 @@ function SavingsGoals() {
                       {goal.linkedAccount && ` — ${goal.linkedAccount.name}`}
                     </div>
                     {daysLeft != null && (
-                      <div className="font-body text-[11px] text-charcoal-soft">
+                      <div className="font-body text-[12px] text-charcoal-soft">
                         {daysLeft >= 0 ? `${daysLeft} days left` : 'Target date passed'}
                       </div>
                     )}
@@ -165,11 +165,11 @@ function SavingsGoals() {
                         />
                         <button
                           onClick={() => updateAmount.mutate({ id: goal.id, currentAmount: parseFloat(amountDraft) || 0 })}
-                          className="font-body text-[11px] font-semibold text-green"
+                          className="font-body text-[12px] font-semibold text-green"
                         >
                           Save
                         </button>
-                        <button onClick={() => setEditingAmountId(null)} className="font-body text-[11px] text-charcoal-soft">
+                        <button onClick={() => setEditingAmountId(null)} className="font-body text-[12px] text-charcoal-soft">
                           Cancel
                         </button>
                       </div>
@@ -179,7 +179,7 @@ function SavingsGoals() {
                           setEditingAmountId(goal.id);
                           setAmountDraft(String(goal.currentAmount));
                         }}
-                        className="font-body text-[11.5px] font-semibold text-charcoal hover:underline"
+                        className="font-body text-[12px] font-semibold text-charcoal hover:underline"
                       >
                         Update saved amount
                       </button>
@@ -264,7 +264,7 @@ function CategoryGroups() {
 
       {canEdit && <form onSubmit={handleCreate} className="mc-card mb-6 space-y-4 p-5">
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Group Name
           </span>
           <input
@@ -278,7 +278,7 @@ function CategoryGroups() {
 
         <div className="grid grid-cols-1 items-end gap-3 sm:grid-cols-[auto_1fr_auto]">
           <label className="block">
-            <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+            <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
               Add
             </span>
             <select
@@ -294,7 +294,7 @@ function CategoryGroups() {
             </select>
           </label>
           <label className="block">
-            <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+            <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
               &nbsp;
             </span>
             <select value={memberValue} onChange={(e) => setMemberValue(e.target.value)} className="mc-select w-full">
@@ -352,9 +352,9 @@ function CategoryGroups() {
                   className="flex w-full items-center justify-between p-5 text-left"
                 >
                   <div className="flex items-center gap-2">
-                    <span className="font-body text-[11px] text-charcoal-soft">{expanded ? '▾' : '▸'}</span>
+                    <span className="font-body text-[12px] text-charcoal-soft">{expanded ? '▾' : '▸'}</span>
                     <span className="font-display text-[15px] font-bold text-charcoal">{group.name}</span>
-                    <span className="font-body text-[11.5px] text-charcoal-soft">
+                    <span className="font-body text-[12px] text-charcoal-soft">
                       ({group.items.length} item{group.items.length === 1 ? '' : 's'})
                     </span>
                   </div>
@@ -366,11 +366,11 @@ function CategoryGroups() {
                       <div key={i} className="flex items-center justify-between py-2 text-[13px]">
                         <span className="flex items-center gap-2">
                           <span
-                            className={`mc-chip font-mono text-[10px] uppercase ${
+                            className={`mc-chip ${
                               item.type === 'account' ? 'bg-blue-soft text-blue' : 'bg-green-soft text-green'
                             }`}
                           >
-                            {item.type}
+                            {item.type === 'account' ? 'Account' : 'Category'}
                           </span>
                           <span className="text-charcoal">{item.label}</span>
                         </span>
@@ -448,7 +448,7 @@ export default function Budgets() {
   };
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <div className="mb-6 flex items-center gap-3">
         <h1 className="font-display text-2xl font-bold text-charcoal">Budgets</h1>
         {stamp && <span className="mc-chip bg-green-soft text-green">{stamp}</span>}
@@ -456,7 +456,7 @@ export default function Budgets() {
 
       {canEdit && <form onSubmit={handleCreate} className="mc-card mb-6 grid grid-cols-1 items-end gap-4 p-5 sm:grid-cols-[1fr_1fr_auto]">
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Category
           </span>
           <select value={newCategory} onChange={(e) => setNewCategory(e.target.value)} className="mc-select w-full">
@@ -469,7 +469,7 @@ export default function Budgets() {
           </select>
         </label>
         <label className="block">
-          <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <span className="mb-1.5 block font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Monthly Amount
           </span>
           <input
@@ -504,7 +504,7 @@ export default function Budgets() {
                       {formatMoney(spentSoFar)} of {formatMoney(available)}
                     </div>
                     {budget.rollover && (
-                      <div className="mc-tnum font-body text-[11.5px] text-charcoal-soft">
+                      <div className="mc-tnum font-body text-[12px] text-charcoal-soft">
                         {money(budget.amount)} a month, {formatMoney(Math.abs(carried))} {carried < 0 ? 'overspent before' : 'carried over'}
                       </div>
                     )}

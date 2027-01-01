@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { AreaChart, Area, PieChart, Pie, Cell, Tooltip, ResponsiveContainer, XAxis, YAxis, CartesianGrid } from 'recharts';
 import api from '../api';
 import { CHART_PALETTE, CHART_LINE, CHART_CHARCOAL_SOFT } from '../chartColors';
-import { formatCategory } from '../format';
+import { formatCategory, formatDay, formatShortDay } from '../format';
 
 const DISMISSED_ALERTS_KEY = 'maibanc:dismissedAlerts';
 
@@ -69,7 +69,7 @@ export default function Dashboard() {
   const [dismissed, dismissAlert] = useDismissedAlerts();
 
   if (accountsLoading || forecastLoading) {
-    return <div className="p-10 font-body text-sm text-charcoal-soft">Loading dashboard…</div>;
+    return <div className="p-8 font-body text-sm text-charcoal-soft">Loading dashboard…</div>;
   }
 
   const visibleAlerts = (alerts ?? []).filter((a) => !dismissed.has(a.id));
@@ -87,10 +87,10 @@ export default function Dashboard() {
   }
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <h1 className="mb-1 font-display text-2xl font-bold text-charcoal">Dashboard</h1>
       <p className="mb-8 font-body text-[13.5px] text-charcoal-soft">
-        Everything connected, at a glance.
+        Your finances at a glance.
       </p>
 
       {visibleAlerts.length > 0 && (
@@ -128,7 +128,7 @@ export default function Dashboard() {
           },
         ].map((stat) => (
           <div key={stat.label} className="mc-card p-5">
-            <div className="font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+            <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
               {stat.label}
             </div>
             <div className={`mc-tnum mt-1 font-display text-[22px] font-bold ${stat.accent}`}>
@@ -144,7 +144,7 @@ export default function Dashboard() {
             Net Worth, Last 90 Days
           </h2>
           {trend.length > 1 ? (
-            <ResponsiveContainer width="100%" height={220}>
+            <ResponsiveContainer width="100%" height={290}>
               <AreaChart data={trend}>
                 <defs>
                   <linearGradient id="netWorthFill" x1="0" y1="0" x2="0" y2="1">
@@ -155,24 +155,25 @@ export default function Dashboard() {
                 <CartesianGrid stroke={CHART_LINE} vertical={false} />
                 <XAxis
                   dataKey="date"
-                  tick={{ fontSize: 11, fill: CHART_CHARCOAL_SOFT }}
-                  tickFormatter={(d) => d.slice(5)}
+                  tick={{ fontSize: 12, fill: CHART_CHARCOAL_SOFT }}
+                  tickFormatter={formatShortDay}
                   interval={Math.floor(trend.length / 5)}
                   axisLine={false}
                   tickLine={false}
                 />
                 <YAxis
-                  tick={{ fontSize: 11, fill: CHART_CHARCOAL_SOFT }}
+                  tick={{ fontSize: 12, fill: CHART_CHARCOAL_SOFT }}
                   tickFormatter={(v) => money(v, { maximumFractionDigits: 0 })}
                   axisLine={false}
                   tickLine={false}
                   width={70}
                 />
-                <Tooltip
+                <Tooltip separator=": "
+                  labelFormatter={(d) => formatDay(d)}
                   formatter={(v) => money(v)}
                   contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }}
                 />
-                <Area type="monotone" dataKey="netWorth" stroke="#00bf63" strokeWidth={2.5} fill="url(#netWorthFill)" isAnimationActive={false} />
+                <Area type="monotone" dataKey="netWorth" name="Net Worth" stroke="#00bf63" strokeWidth={2.5} fill="url(#netWorthFill)" isAnimationActive={false} />
               </AreaChart>
             </ResponsiveContainer>
           ) : (
@@ -181,7 +182,7 @@ export default function Dashboard() {
         </div>
 
         <div className="mc-card p-6">
-          <h2 className="mb-4 font-display text-[15px] font-bold text-charcoal">Spend by Category</h2>
+          <h2 className="mb-4 font-display text-[15px] font-bold text-charcoal">Spending by Category</h2>
           {categorySpend.length > 0 ? (
             <>
               <ResponsiveContainer width="100%" height={220}>
@@ -200,7 +201,7 @@ export default function Dashboard() {
                       <Cell key={entry.category} fill={CHART_PALETTE[i % CHART_PALETTE.length]} />
                     ))}
                   </Pie>
-                  <Tooltip
+                  <Tooltip separator=": "
                     formatter={(v, n) => [money(v), formatCategory(n)]}
                     contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }}
                   />
@@ -211,7 +212,7 @@ export default function Dashboard() {
                 return (
                   <div className="mt-2 flex flex-wrap gap-x-3 gap-y-1.5">
                     {categorySpend.map((c, i) => (
-                      <span key={c.category} className="flex items-center gap-1.5 font-body text-[10.5px] text-charcoal-soft">
+                      <span key={c.category} className="flex items-center gap-1.5 font-body text-[11.5px] text-charcoal-soft">
                         <span
                           className="inline-block h-2 w-2 shrink-0 rounded-full"
                           style={{ backgroundColor: CHART_PALETTE[i % CHART_PALETTE.length] }}
@@ -234,7 +235,7 @@ export default function Dashboard() {
         <div className="space-y-6">
           {Array.from(groupedAccounts.entries()).map(([type, accts]) => (
             <div key={type}>
-              <h3 className="mb-2 font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+              <h3 className="mb-2 font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
                 {TYPE_LABELS[type] ?? type}
               </h3>
               <table className="mc-table w-full">

@@ -1,11 +1,11 @@
 import { useMutation } from '@tanstack/react-query';
 import { useState } from 'react';
 import api, { describeError } from '../api';
-import { localToday, parseTags } from '../format';
+import { localToday, parseTags, storedCategory } from '../format';
 import { ErrorNote, Field } from './Form';
 
 /** Adds a transaction, or changes one that no bank reported. */
-export default function TransactionForm({ txn, accounts, onDone, onCancel }) {
+export default function TransactionForm({ txn, accounts, knownCategories, onDone, onCancel }) {
   const [accountId, setAccountId] = useState(txn?.accountId ?? '');
   const [date, setDate] = useState(txn ? txn.date.slice(0, 10) : localToday());
   const [name, setName] = useState(txn?.name ?? '');
@@ -19,7 +19,7 @@ export default function TransactionForm({ txn, accounts, onDone, onCancel }) {
       const body = { date, name, amount: (direction === 'in' ? -1 : 1) * Math.abs(parseFloat(amount)) };
       return txn
         ? api.patch(`/api/transactions/${txn.id}`, body)
-        : api.post('/api/transactions', { ...body, accountId, category: category.trim() || null, tags: parseTags(tags) });
+        : api.post('/api/transactions', { ...body, accountId, category: storedCategory(category, knownCategories) || null, tags: parseTags(tags) });
     },
     onSuccess: onDone,
   });

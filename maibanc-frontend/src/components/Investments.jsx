@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer, Legend, AreaChart, Area, XAxis, YAxis, CartesianGrid } from 'recharts';
 import api from '../api';
+import { formatDay, formatShortDay } from '../format';
 import { ALLOCATION_COLORS, CHART_LINE, CHART_CHARCOAL_SOFT } from '../chartColors';
 
 function money(n, opts = {}) {
@@ -31,13 +32,13 @@ export default function Investments() {
   });
 
   if (isLoading) {
-    return <div className="p-10 font-body text-sm text-charcoal-soft">Loading investments…</div>;
+    return <div className="p-8 font-body text-sm text-charcoal-soft">Loading investments…</div>;
   }
 
   if (error) {
     return (
-      <div className="p-10 font-body text-sm text-negative">
-        Couldn't load investment data — the service may be unreachable.
+      <div className="p-8 font-body text-sm text-negative">
+        Your investments couldn't be loaded. Please try again in a moment.
       </div>
     );
   }
@@ -48,7 +49,7 @@ export default function Investments() {
   const hasHoldings = accounts.length > 0;
 
   return (
-    <div className="p-10">
+    <div className="p-8">
       <div className="mb-8 flex items-baseline justify-between">
         <div>
           <h1 className="font-display text-2xl font-bold text-charcoal">Investments</h1>
@@ -57,7 +58,7 @@ export default function Investments() {
           </p>
         </div>
         <div className="text-right">
-          <div className="font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+          <div className="font-body text-[12px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Total Value
           </div>
           <div className="mc-tnum font-display text-3xl font-bold text-charcoal">
@@ -96,7 +97,7 @@ export default function Investments() {
                         <Cell key={entry.group} fill={ALLOCATION_COLORS[entry.group] ?? CHART_CHARCOAL_SOFT} />
                       ))}
                     </Pie>
-                    <Tooltip
+                    <Tooltip separator=": "
                       formatter={(value, name) => [money(value, { maximumFractionDigits: 0 }), name]}
                       contentStyle={{ borderRadius: 10, border: `1px solid ${CHART_LINE}`, fontSize: 12.5 }}
                     />
@@ -123,7 +124,7 @@ export default function Investments() {
 
             <div className="mc-card p-6">
               <div className="mb-1 flex items-baseline justify-between">
-                <h2 className="font-display text-[15px] font-bold text-charcoal">S&amp;P 500, Trailing 90 Days</h2>
+                <h2 className="font-display text-[15px] font-bold text-charcoal">S&amp;P 500, Last 90 Days</h2>
                 {performance?.sp500ReturnPercent != null && (
                   <span className={`mc-tnum font-body text-[13px] font-semibold ${performance.sp500ReturnPercent >= 0 ? 'text-green' : 'text-negative'}`}>
                     {performance.sp500ReturnPercent >= 0 ? '+' : ''}
@@ -142,10 +143,10 @@ export default function Investments() {
                         </linearGradient>
                       </defs>
                       <CartesianGrid stroke={CHART_LINE} vertical={false} />
-                      <XAxis dataKey="date" tick={{ fontSize: 10, fill: CHART_CHARCOAL_SOFT }} tickFormatter={(d) => d.slice(5)} interval={14} axisLine={false} tickLine={false} />
-                      <YAxis domain={['auto', 'auto']} tick={{ fontSize: 10, fill: CHART_CHARCOAL_SOFT }} axisLine={false} tickLine={false} width={50} />
-                      <Tooltip contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }} />
-                      <Area type="monotone" dataKey="close" stroke="#2e56a8" strokeWidth={2} fill="url(#spyFill)" isAnimationActive={false} />
+                      <XAxis dataKey="date" tick={{ fontSize: 11.5, fill: CHART_CHARCOAL_SOFT }} tickFormatter={formatShortDay} interval={14} axisLine={false} tickLine={false} />
+                      <YAxis domain={['auto', 'auto']} tick={{ fontSize: 11.5, fill: CHART_CHARCOAL_SOFT }} axisLine={false} tickLine={false} width={50} />
+                      <Tooltip separator=": " labelFormatter={(d) => formatDay(d)} formatter={(v) => money(v)} contentStyle={{ borderRadius: 10, border: '1px solid #e6eae5', fontSize: 12.5 }} />
+                      <Area type="monotone" dataKey="close" name="Closing Price" stroke="#2e56a8" strokeWidth={2} fill="url(#spyFill)" isAnimationActive={false} />
                     </AreaChart>
                   </ResponsiveContainer>
                   {performance.portfolioUnrealizedGainPercent != null ? (
@@ -155,8 +156,8 @@ export default function Investments() {
                         {performance.portfolioUnrealizedGainPercent >= 0 ? '+' : ''}
                         {performance.portfolioUnrealizedGainPercent}%
                       </span>
-                      . Not apples-to-apples with the 90-day S&amp;P line above — positions were opened on
-                      different dates — but both figures are real.
+                      . Your positions were opened on different dates, so this is not directly comparable
+                      with the 90-day S&amp;P 500 return.
                     </p>
                   ) : (
                     <p className="mt-3 font-body text-[12px] text-charcoal-soft">

@@ -54,8 +54,9 @@ insightsRouter.post("/chat", async (req, res) => {
   }
 
   if (!process.env.GROQ_API_KEY) {
+    console.error("GROQ_API_KEY is not set.");
     res.status(503).json({
-      error: "GROQ_API_KEY is not set on the backend yet. Add it to maibanc-backend/.env and restart the server.",
+      error: "Insights is unavailable right now. Please try again later.",
     });
     return;
   }
@@ -127,6 +128,6 @@ ${JSON.stringify(context)}`;
     res.json({ reply });
   } catch (err: any) {
     console.error("Groq insights error:", err?.response?.data ?? err);
-    res.status(502).json({ error: "The insights model could not be reached." });
+    res.status(502).json({ error: "Insights could not answer just now. Please try again in a moment." });
   }
 });
