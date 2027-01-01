@@ -442,13 +442,24 @@ Resources:
   ShutoffPolicy:
     Type: AWS::SNS::TopicPolicy
     Properties:
-      Topics: [!Ref Shutoff, !Ref AiShutoff]
+      Topics: [!Ref Shutoff]
       PolicyDocument:
         Statement:
           - Effect: Allow
             Principal: { Service: [cloudwatch.amazonaws.com, budgets.amazonaws.com] }
             Action: sns:Publish
-            Resource: [!Ref Shutoff, !Ref AiShutoff]
+            Resource: !Ref Shutoff
+            Condition: { StringEquals: { "AWS:SourceAccount": !Ref "AWS::AccountId" } }
+  AiShutoffPolicy:
+    Type: AWS::SNS::TopicPolicy
+    Properties:
+      Topics: [!Ref AiShutoff]
+      PolicyDocument:
+        Statement:
+          - Effect: Allow
+            Principal: { Service: [cloudwatch.amazonaws.com, budgets.amazonaws.com] }
+            Action: sns:Publish
+            Resource: !Ref AiShutoff
             Condition: { StringEquals: { "AWS:SourceAccount": !Ref "AWS::AccountId" } }
   ShutoffRole:
     Type: AWS::IAM::Role
@@ -563,7 +574,7 @@ Resources:
           Subscribers: [{ SubscriptionType: SNS, Address: !Ref Shutoff }]
   AiBudget:
     Type: AWS::Budgets::Budget
-    DependsOn: ShutoffPolicy
+    DependsOn: AiShutoffPolicy
     Properties:
       Budget:
         BudgetName: maibanc-ai-shutoff
