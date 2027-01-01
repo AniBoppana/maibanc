@@ -2,6 +2,7 @@ import { Router } from "express";
 import { prisma } from "../db/client";
 import { requireAuth } from "../middleware/auth";
 import { businessEntries, loadLedger, totals } from "../services/ledger";
+import { addMoney, round2 } from "../services/money";
 import { estimateAnnualTax } from "../services/taxConstants";
 
 export const taxRouter = Router();
@@ -32,7 +33,7 @@ taxRouter.get("/summary", requireAuth, async (req, res) => {
   for (const t of tagged) {
     const key = t.taxCategory!;
     const entry = byCategory.get(key) ?? { total: 0, count: 0 };
-    entry.total += t.amount;
+    entry.total = addMoney(entry.total, t.amount);
     entry.count += 1;
     byCategory.set(key, entry);
   }
@@ -40,7 +41,7 @@ taxRouter.get("/summary", requireAuth, async (req, res) => {
   const summary = Array.from(byCategory.entries())
     .map(([taxCategory, { total, count }]) => ({
       taxCategory,
-      total: Math.round(total * 100) / 100,
+      total: round2(total),
       count,
     }))
     .sort((a, b) => b.total - a.total);

@@ -1,11 +1,12 @@
 import type { AccountBase } from "plaid";
 import { prisma } from "../db/client";
 import { encrypt } from "./encryption";
+import { toCents } from "./money";
 
 const KEPT_PREFIX = "kept-";
 
 const matchKey = (accountId: string, date: string, amount: number, name: string) =>
-  JSON.stringify([accountId, date, Math.round(amount * 100), name]);
+  JSON.stringify([accountId, date, toCents(amount), name]);
 
 /**
  * Unlinks a bank but keeps its accounts and transactions. Balances and holdings

@@ -1,6 +1,7 @@
 import { prisma } from "../db/client";
 import { getEffectiveCategoryAmounts } from "./effectiveCategories";
 import { loadLedger, totals as ledgerTotals } from "./ledger";
+import { addMoney, round2, sumMoney } from "./money";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -17,14 +18,14 @@ export async function getCategoryAverages(userId: string, months = 3) {
 
   const totals = new Map<string, number>();
   for (const a of amounts) {
-    totals.set(a.category, (totals.get(a.category) ?? 0) + a.amount);
+    totals.set(a.category, addMoney(totals.get(a.category) ?? 0, a.amount));
   }
 
   return Array.from(totals.entries())
     .filter(([, total]) => total > 0)
     .map(([category, total]) => ({
       category,
-      monthlyAverage: Math.round((total / months) * 100) / 100,
+      monthlyAverage: round2(total / months),
     }))
     .sort((a, b) => b.monthlyAverage - a.monthlyAverage);
 }
@@ -42,7 +43,7 @@ export async function detectRecurring(userId: string, months = 4) {
   for (const e of await loadLedger(userId, { from: since })) {
     if (e.kind !== "spend") continue;
     const seen = byTransaction.get(e.transactionId);
-    if (seen) seen.amount += e.amount;
+    if (seen) seen.amount = addMoney(seen.amount, e.amount);
     else byTransaction.set(e.transactionId, { amount: e.amount, date: e.date, name: e.name, category: e.category });
   }
   const transactions = Array.from(byTransaction.values()).filter((t) => t.amount > 0);
@@ -68,11 +69,7 @@ export async function detectRecurring(userId: string, months = 4) {
       recurring.push({
         merchant: last.name,
         category: last.category,
-        averageAmount:
-          Math.round(
-            (txns.reduce((s: number, t: { amount: number }) => s + t.amount, 0) / txns.length) *
-              100
-          ) / 100,
+        averageAmount: round2(sumMoney(txns.map((t) => t.amount)) / txns.length),
         occurrences: txns.length,
         lastSeen: last.date,
         nextExpected: new Date(last.date.getTime() + avgInterval * DAY_MS),
@@ -100,18 +97,18 @@ export async function getBudgetPacing(userId: string) {
 
   const spentByCategory = new Map<string, number>();
   for (const a of amounts) {
-    spentByCategory.set(a.category, (spentByCategory.get(a.category) ?? 0) + a.amount);
+    spentByCategory.set(a.category, addMoney(spentByCategory.get(a.category) ?? 0, a.amount));
   }
 
   return budgets.map((budget: { category: string; amount: number }) => {
     const spentSoFar = spentByCategory.get(budget.category) ?? 0;
-    const projected = Math.round((spentSoFar / dayOfMonth) * daysInMonth * 100) / 100;
+    const projected = round2((spentSoFar / dayOfMonth) * daysInMonth);
     const pctOfBudget = budget.amount > 0 ? Math.round((projected / budget.amount) * 100) : 0;
 
     return {
       category: budget.category,
       budget: budget.amount,
-      spentSoFar: Math.round(spentSoFar * 100) / 100,
+      spentSoFar: round2(spentSoFar),
       projectedMonthEnd: projected,
       projectedPctOfBudget: pctOfBudget,
       onTrack: projected <= budget.amount,
@@ -129,10 +126,7 @@ export async function getBalanceProjection(userId: string) {
     select: { currentBalance: true },
   });
 
-  const currentBalance = accounts.reduce(
-    (sum: number, a: { currentBalance: number | null }) => sum + (a.currentBalance ?? 0),
-    0
-  );
+  const currentBalance = sumMoney(accounts.map((a) => a.currentBalance));
 
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
@@ -148,11 +142,11 @@ export async function getBalanceProjection(userId: string) {
     currentBalance - dailySpend * daysRemaining + dailyIncome * daysRemaining;
 
   return {
-    currentBalance: Math.round(currentBalance * 100) / 100,
+    currentBalance,
     daysRemainingInMonth: daysRemaining,
-    projectedRemainingSpend: Math.round(dailySpend * daysRemaining * 100) / 100,
-    projectedRemainingIncome: Math.round(dailyIncome * daysRemaining * 100) / 100,
-    projectedEndOfMonthBalance: Math.round(projectedEndOfMonthBalance * 100) / 100,
+    projectedRemainingSpend: round2(dailySpend * daysRemaining),
+    projectedRemainingIncome: round2(dailyIncome * daysRemaining),
+    projectedEndOfMonthBalance: round2(projectedEndOfMonthBalance),
   };
 }
 
@@ -171,7 +165,7 @@ export async function getMonthlySummary(userId: string, months = 6) {
     const month = a.date.toISOString().slice(0, 7); // "YYYY-MM"
     if (!byMonth.has(month)) byMonth.set(month, {});
     const entry = byMonth.get(month)!;
-    entry[a.category] = Math.round(((entry[a.category] ?? 0) + a.amount) * 100) / 100;
+    entry[a.category] = addMoney(entry[a.category] ?? 0, a.amount);
   }
 
   return Array.from(byMonth.entries()).map(([month, categories]) => ({ month, categories }));

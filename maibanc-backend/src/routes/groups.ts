@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
 import { requireAuth } from "../middleware/auth";
+import { addMoney, round2, sumMoney } from "../services/money";
 import { getEffectiveCategoryAmounts } from "../services/effectiveCategories";
 
 export const groupsRouter = Router();
@@ -55,7 +56,7 @@ groupsRouter.get("/", requireAuth, async (req, res) => {
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const spendByCategory = new Map<string, number>();
   for (const s of monthSpend) {
-    spendByCategory.set(s.category, (spendByCategory.get(s.category) ?? 0) + s.amount);
+    spendByCategory.set(s.category, addMoney(spendByCategory.get(s.category) ?? 0, s.amount));
   }
 
   const result = groups.map((g) => {
@@ -74,14 +75,14 @@ groupsRouter.get("/", requireAuth, async (req, res) => {
         type: "category" as const,
         value: m.value,
         label: m.value,
-        amount: Math.round((spendByCategory.get(m.value) ?? 0) * 100) / 100,
+        amount: round2(spendByCategory.get(m.value) ?? 0),
       };
     });
     return {
       id: g.id,
       name: g.name,
       items,
-      total: Math.round(items.reduce((sum, i) => sum + i.amount, 0) * 100) / 100,
+      total: sumMoney(items.map((i) => i.amount)),
     };
   });
 

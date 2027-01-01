@@ -8,6 +8,9 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// Money is exact: amounts keep four decimals, quantities and prices twelve.
+// src/db/client.ts hands both to the app as numbers.
+
 // One row per Clerk user. The id IS the Clerk user id.
 model User {
   id        String   @id
@@ -55,8 +58,8 @@ model Account {
   type             String
   subtype          String?
   mask             String?
-  currentBalance   Float?
-  availableBalance Float?
+  currentBalance   Decimal? @db.Decimal(19, 4)
+  availableBalance Decimal? @db.Decimal(19, 4)
   isoCurrencyCode  String? @default("USD")
   isBusiness       Boolean @default(false)
 
@@ -79,7 +82,7 @@ model BalanceSnapshot {
   id        String   @id @default(cuid())
   accountId String
   date      DateTime @db.Date
-  balance   Float
+  balance   Decimal @db.Decimal(19, 4)
   createdAt DateTime @default(now())
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -95,7 +98,7 @@ model Security {
   tickerSymbol    String?
   name            String?
   type            String? // equity | etf | mutual fund | cash | cryptocurrency | fixed income | derivative | other
-  closePrice      Float?
+  closePrice      Decimal? @db.Decimal(30, 12)
   isoCurrencyCode String?  @default("USD")
   updatedAt       DateTime @updatedAt
 
@@ -107,10 +110,10 @@ model Holding {
   id               String   @id @default(cuid())
   accountId        String
   securityId       String
-  quantity         Float
-  costBasis        Float?
-  institutionValue Float
-  institutionPrice Float
+  quantity         Decimal @db.Decimal(30, 12)
+  costBasis        Decimal? @db.Decimal(19, 4)
+  institutionValue Decimal @db.Decimal(19, 4)
+  institutionPrice Decimal @db.Decimal(30, 12)
   isoCurrencyCode  String?  @default("USD")
   updatedAt        DateTime @updatedAt
 
@@ -125,7 +128,7 @@ model Transaction {
   id                  String   @id @default(cuid())
   plaidTransactionId  String   @unique
   accountId           String
-  amount              Float
+  amount              Decimal @db.Decimal(19, 4)
   isoCurrencyCode     String?  @default("USD")
   date                DateTime
   name                String
@@ -158,7 +161,7 @@ model TransactionSplit {
   id            String @id @default(cuid())
   transactionId String
   category      String
-  amount        Float
+  amount        Decimal @db.Decimal(19, 4)
 
   transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
@@ -187,10 +190,10 @@ model SavingsGoal {
   id              String    @id @default(cuid())
   userId          String
   name            String
-  targetAmount    Float
+  targetAmount    Decimal @db.Decimal(19, 4)
   targetDate      DateTime?
   linkedAccountId String?
-  currentAmount   Float     @default(0)
+  currentAmount   Decimal     @default(0) @db.Decimal(19, 4)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
@@ -223,7 +226,7 @@ model Budget {
   id        String   @id @default(cuid())
   userId    String
   category  String
-  amount    Float
+  amount    Decimal @db.Decimal(19, 4)
   period    String   @default("monthly")
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt

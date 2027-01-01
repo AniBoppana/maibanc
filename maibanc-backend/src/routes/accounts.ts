@@ -1,10 +1,9 @@
 import { Router } from "express";
 import { prisma } from "../db/client";
 import { requireAuth } from "../middleware/auth";
+import { round2, sumMoney } from "../services/money";
 
 export const accountsRouter = Router();
-
-type AccountRow = { type: string; currentBalance: number | null };
 
 /**
  * GET /api/accounts
@@ -20,19 +19,16 @@ accountsRouter.get("/", requireAuth, async (req, res) => {
     orderBy: { type: "asc" },
   });
 
-  const assets = accounts
-    .filter((a: AccountRow) => ["depository", "investment"].includes(a.type))
-    .reduce((sum: number, a: AccountRow) => sum + (a.currentBalance ?? 0), 0);
-
-  const liabilities = accounts
-    .filter((a: AccountRow) => ["credit", "loan"].includes(a.type))
-    .reduce((sum: number, a: AccountRow) => sum + (a.currentBalance ?? 0), 0);
+  const total = (types: string[]) =>
+    sumMoney(accounts.filter((a) => types.includes(a.type)).map((a) => a.currentBalance));
+  const totalAssets = total(["depository", "investment"]);
+  const totalLiabilities = total(["credit", "loan"]);
 
   res.json({
     accounts,
-    netWorth: Math.round((assets - liabilities) * 100) / 100,
-    totalAssets: Math.round(assets * 100) / 100,
-    totalLiabilities: Math.round(liabilities * 100) / 100,
+    netWorth: round2(totalAssets - totalLiabilities),
+    totalAssets,
+    totalLiabilities,
   });
 });
 

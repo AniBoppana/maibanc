@@ -4,6 +4,7 @@ import { prisma } from "../db/client";
 import { requireAuth } from "../middleware/auth";
 import { decrypt } from "../services/encryption";
 import { syncAllItemsForUser } from "../services/transactionSync";
+import { sumMoney, toCents } from "../services/money";
 import { getMonthlySummary } from "../services/forecastService";
 import { getAllKnownCategories } from "../services/effectiveCategories";
 
@@ -275,8 +276,8 @@ transactionsRouter.post("/:id/split", requireAuth, async (req, res) => {
     return;
   }
 
-  const sum = parsed.data.splits.reduce((s, x) => s + x.amount, 0);
-  if (Math.round(sum * 100) !== Math.round(txn.amount * 100)) {
+  const sum = sumMoney(parsed.data.splits.map((s) => s.amount));
+  if (toCents(sum) !== toCents(txn.amount)) {
     res.status(400).json({ error: `Splits must sum to $${txn.amount.toFixed(2)}, got $${sum.toFixed(2)}.` });
     return;
   }

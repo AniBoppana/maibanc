@@ -1,5 +1,6 @@
 import { prisma } from "../db/client";
-import { businessEntries, loadLedger, monthlyTotals, round2, sumAmounts, totals, totalsByCategory } from "./ledger";
+import { businessEntries, loadLedger, monthlyTotals, sumAmounts, totals, totalsByCategory } from "./ledger";
+import { addMoney, round2, sumMoney } from "./money";
 import { estimateAnnualTax } from "./taxConstants";
 
 export type ReportFilter = { from?: Date; to?: Date; accountIds?: string[] };
@@ -83,15 +84,15 @@ export async function balanceSheetReport(userId: string, filter: ReportFilter) {
 
   const assets = accounts.filter((a) => ["depository", "investment"].includes(a.type));
   const liabilities = accounts.filter((a) => ["credit", "loan"].includes(a.type));
-  const sum = (list: typeof accounts) => list.reduce((s, a) => s + (a.currentBalance ?? 0), 0);
+  const sum = (list: typeof accounts) => sumMoney(list.map((a) => a.currentBalance));
 
   return {
     asOf: new Date().toISOString().slice(0, 10),
     assets: assets.map((a) => ({ id: a.id, name: a.nickname ?? a.name, subtype: a.subtype, balance: a.currentBalance ?? 0 })),
     liabilities: liabilities.map((a) => ({ id: a.id, name: a.nickname ?? a.name, subtype: a.subtype, balance: a.currentBalance ?? 0 })),
-    totalAssets: Math.round(sum(assets) * 100) / 100,
-    totalLiabilities: Math.round(sum(liabilities) * 100) / 100,
-    netWorth: Math.round((sum(assets) - sum(liabilities)) * 100) / 100,
+    totalAssets: sum(assets),
+    totalLiabilities: sum(liabilities),
+    netWorth: round2(sum(assets) - sum(liabilities)),
   };
 }
 
@@ -129,13 +130,13 @@ export async function taxSummaryReport(userId: string, filter: ReportFilter) {
   for (const t of tagged) {
     const key = t.taxCategory!;
     const entry = byCategory.get(key) ?? { total: 0, count: 0 };
-    entry.total += t.amount;
+    entry.total = addMoney(entry.total, t.amount);
     entry.count += 1;
     byCategory.set(key, entry);
   }
 
   const summary = Array.from(byCategory.entries())
-    .map(([taxCategory, { total, count }]) => ({ taxCategory, total: Math.round(total * 100) / 100, count }))
+    .map(([taxCategory, { total, count }]) => ({ taxCategory, total: round2(total), count }))
     .sort((a, b) => b.total - a.total);
 
   const business = totals(businessEntries(await loadLedger(userId, filter)));

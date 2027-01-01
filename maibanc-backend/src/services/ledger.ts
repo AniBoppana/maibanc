@@ -1,4 +1,5 @@
 import { prisma } from "../db/client";
+import { round2, sumMoney, toCents } from "./money";
 
 /**
  * The one place that decides what a transaction *means*. Every total in the
@@ -97,13 +98,13 @@ export function classify(transactions: ClassifiableTransaction[]): Kind[] {
       !t.categoryDetailed &&
       (UNINFORMATIVE.has(raw) || raw === "LOAN_PAYMENTS");
     if (!couldBeCardPayment) return;
-    const cents = Math.round(t.amount * 100);
+    const cents = toCents(t.amount);
     payable.set(cents, [...(payable.get(cents) ?? []), i]);
   });
 
   transactions.forEach((t, i) => {
     if (t.accountType !== "credit" || t.amount >= 0 || kinds[i] !== "transfer") return;
-    const candidates = payable.get(Math.round(-t.amount * 100)) ?? [];
+    const candidates = payable.get(toCents(-t.amount)) ?? [];
     let best = -1;
     let bestGap = PAIR_WINDOW_DAYS * DAY_MS + 1;
     candidates.forEach((index, position) => {
@@ -175,11 +176,7 @@ export async function loadLedger(userId: string, filter: LedgerFilter = {}): Pro
   });
 }
 
-export const round2 = (n: number) => Math.round(n * 100) / 100;
-
-/** Adds up in whole cents, so long lists of amounts don't drift. */
-export const sumAmounts = (entries: { amount: number }[]) =>
-  entries.reduce((cents, e) => cents + Math.round(e.amount * 100), 0) / 100;
+export const sumAmounts = (entries: { amount: number }[]) => sumMoney(entries.map((e) => e.amount));
 
 export function totals(entries: LedgerEntry[]) {
   // `|| 0` turns -0 into 0.

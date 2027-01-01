@@ -1,12 +1,13 @@
-import type { Prisma, PrismaClient } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { gunzipSync, gzipSync } from "node:zlib";
+import type { Db } from "../db/client";
 
 type Backup = { takenAt: string; tables: Record<string, string> };
 
 const quote = (name: string) => `"${name.replace(/"/g, '""')}"`;
 
 /** App tables, parents before children, so a restore satisfies foreign keys. */
-async function tablesInOrder(tx: Prisma.TransactionClient): Promise<string[]> {
+async function tablesInOrder(tx: Pick<Prisma.TransactionClient, "$queryRaw">): Promise<string[]> {
   const tables = await tx.$queryRaw<{ name: string }[]>`
     SELECT tablename::text AS name FROM pg_tables
     WHERE schemaname = 'public' AND tablename <> '_prisma_migrations' ORDER BY 1`;
@@ -25,7 +26,7 @@ async function tablesInOrder(tx: Prisma.TransactionClient): Promise<string[]> {
 }
 
 /** A consistent, compressed copy of every row. Bank tokens stay encrypted inside it. */
-export async function createBackup(db: PrismaClient): Promise<{ file: Buffer; rows: number }> {
+export async function createBackup(db: Db): Promise<{ file: Buffer; rows: number }> {
   return db.$transaction(
     async (tx) => {
       const tables: Record<string, string> = {};
@@ -45,7 +46,7 @@ export async function createBackup(db: PrismaClient): Promise<{ file: Buffer; ro
 }
 
 /** Loads a backup into an empty, already migrated database. Refuses if any table has rows. */
-export async function restoreBackup(db: PrismaClient, file: Buffer): Promise<number> {
+export async function restoreBackup(db: Db, file: Buffer): Promise<number> {
   const backup: Backup = JSON.parse(gunzipSync(file).toString("utf8"));
   return db.$transaction(
     async (tx) => {
