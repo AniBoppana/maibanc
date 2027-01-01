@@ -5,7 +5,8 @@ import { ensureManualItem } from "./accounts";
  * Puts an account, with its transactions and history, in another workspace. A
  * linked account keeps updating through the bank connection it came from.
  * Links that would now cross workspaces are undone: transactions attributed to
- * an account on the other side, and bills and goals tied to this one.
+ * an account on the other side, bills and goals tied to this one, and payments
+ * matched to its transactions, which stay recorded and can be matched again.
  * Returns null if the name is taken among the accounts kept by hand there.
  */
 export async function moveAccount(accountId: string, target: { id: string; isBusiness: boolean }) {
@@ -21,6 +22,12 @@ export async function moveAccount(accountId: string, target: { id: string; isBus
       where: { OR: [{ accountId, reassignedAccountId: { not: null } }, { reassignedAccountId: accountId }] },
       data: { reassignedAccountId: null },
     }),
+    prisma.invoicePayment.updateMany({
+      where: { transaction: { accountId } },
+      data: { transactionId: null, addedTransaction: false, setCountsAs: false },
+    }),
+    prisma.billPayment.updateMany({ where: { transaction: { accountId } }, data: { transactionId: null, setCountsAs: false } }),
+    prisma.billPartPayment.updateMany({ where: { transaction: { accountId } }, data: { transactionId: null, setCountsAs: false } }),
     prisma.bill.updateMany({ where: { accountId }, data: { accountId: null } }),
     prisma.savingsGoal.updateMany({ where: { linkedAccountId: accountId }, data: { linkedAccountId: null } }),
   ]);

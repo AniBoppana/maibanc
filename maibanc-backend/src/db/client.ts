@@ -47,6 +47,7 @@ function createClient() {
       },
       bill: { amount: { needs: { amount: true }, compute: (r) => num(r.amount) } },
       billPayment: { amount: { needs: { amount: true }, compute: (r) => num(r.amount) } },
+      billPartPayment: { amount: { needs: { amount: true }, compute: (r) => num(r.amount) } },
       reconciliation: {
         openingBalance: { needs: { openingBalance: true }, compute: (r) => num(r.openingBalance) },
         closingBalance: { needs: { closingBalance: true }, compute: (r) => num(r.closingBalance) },
@@ -56,6 +57,27 @@ function createClient() {
         minimumPayment: { needs: { minimumPayment: true }, compute: (r) => num(r.minimumPayment) },
         originalAmount: { needs: { originalAmount: true }, compute: (r) => num(r.originalAmount) },
       },
+      businessSettings: {
+        taxRate: { needs: { taxRate: true }, compute: (r) => num(r.taxRate) },
+      },
+      invoice: {
+        taxRate: { needs: { taxRate: true }, compute: (r) => num(r.taxRate) },
+        discountValue: { needs: { discountValue: true }, compute: (r) => num(r.discountValue) },
+        subtotal: { needs: { subtotal: true }, compute: (r) => num(r.subtotal) },
+        discount: { needs: { discount: true }, compute: (r) => num(r.discount) },
+        tax: { needs: { tax: true }, compute: (r) => num(r.tax) },
+        total: { needs: { total: true }, compute: (r) => num(r.total) },
+      },
+      invoiceLine: {
+        quantity: { needs: { quantity: true }, compute: (r) => num(r.quantity) },
+        unitPrice: { needs: { unitPrice: true }, compute: (r) => num(r.unitPrice) },
+        amount: { needs: { amount: true }, compute: (r) => num(r.amount) },
+      },
+      invoicePayment: {
+        amount: { needs: { amount: true }, compute: (r) => num(r.amount) },
+      },
+      mileageTrip: { miles: { needs: { miles: true }, compute: (r) => num(r.miles) } },
+      mileageRate: { rate: { needs: { rate: true }, compute: (r) => num(r.rate) } },
     },
   });
 }

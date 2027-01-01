@@ -163,3 +163,80 @@ export function IconTrendDown({ className }) {
     </svg>
   );
 }
+
+export function IconContact({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="4" y="5" width="16" height="14" rx="1.8" />
+      <circle cx="9.5" cy="10.5" r="1.9" />
+      <path d="M6.5 16c0-1.6 1.3-2.6 3-2.6s3 1 3 2.6" />
+      <line x1="15" y1="10" x2="17.5" y2="10" />
+      <line x1="15" y1="13.5" x2="17.5" y2="13.5" />
+    </svg>
+  );
+}
+
+export function IconMenu({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <line x1="4" y1="7" x2="20" y2="7" />
+      <line x1="4" y1="12" x2="20" y2="12" />
+      <line x1="4" y1="17" x2="20" y2="17" />
+    </svg>
+  );
+}
+
+export function IconInvoice({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M6 3.5h8.5L18.5 7.5v13h-12.5z" />
+      <polyline points="14.5,3.5 14.5,7.5 18.5,7.5" />
+      <line x1="9" y1="12" x2="15.5" y2="12" />
+      <line x1="9" y1="15.5" x2="13" y2="15.5" />
+    </svg>
+  );
+}
+
+export function IconScale({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <line x1="12" y1="4" x2="12" y2="20" />
+      <line x1="8" y1="20" x2="16" y2="20" />
+      <line x1="5.5" y1="7" x2="18.5" y2="7" />
+      <path d="M2.8 14l2.7-7 2.7 7a2.8 2.8 0 0 1-5.4 0z" />
+      <path d="M15.8 14l2.7-7 2.7 7a2.8 2.8 0 0 1-5.4 0z" />
+    </svg>
+  );
+}
+
+export function IconRoute({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="6" cy="18" r="2.3" />
+      <circle cx="18" cy="6" r="2.3" />
+      <path d="M8.3 18H15a3 3 0 0 0 0-6H9a3 3 0 0 1 0-6h6.7" />
+    </svg>
+  );
+}
+
+export function IconStatement({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="4" y="3.5" width="16" height="17" rx="2" />
+      <line x1="4" y1="9" x2="20" y2="9" />
+      <line x1="13.5" y1="9" x2="13.5" y2="20.5" />
+      <line x1="4" y1="14.75" x2="20" y2="14.75" />
+    </svg>
+  );
+}
+
+export function IconForm({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M12 20.5H6v-17h12v8" />
+      <line x1="9" y1="8" x2="15" y2="8" />
+      <line x1="9" y1="12" x2="12" y2="12" />
+      <path d="M14 20.5l.5-2.5 5-5 2 2-5 5z" />
+    </svg>
+  );
+}

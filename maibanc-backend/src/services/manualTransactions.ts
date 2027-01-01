@@ -28,40 +28,43 @@ async function moveBalance(tx: Tx, accountId: string, amountChange: number) {
   });
 }
 
-export const addTransaction = (data: Omit<Prisma.TransactionUncheckedCreateInput, "plaidTransactionId" | "amount"> & { amount: number }) =>
-  prisma.$transaction(async (tx) => {
-    await lockAccount(tx, data.accountId);
-    const created = await tx.transaction.create({ data: { ...data, plaidTransactionId: `${MANUAL_PREFIX}entry-${randomUUID()}` } });
-    await moveBalance(tx, data.accountId, data.amount);
-    return created;
-  });
+type NewTransaction = Omit<Prisma.TransactionUncheckedCreateInput, "plaidTransactionId" | "amount"> & { amount: number };
 
+/** Adds a transaction as part of a larger change. */
+export async function addTransactionIn(tx: Tx, data: NewTransaction) {
+  await lockAccount(tx, data.accountId);
+  const created = await tx.transaction.create({ data: { ...data, plaidTransactionId: `${MANUAL_PREFIX}entry-${randomUUID()}` } });
+  await moveBalance(tx, data.accountId, data.amount);
+  return created;
+}
+
+export const addTransaction = (data: NewTransaction) => prisma.$transaction((tx) => addTransactionIn(tx, data));
+
+type Change = { amount?: number; date?: Date; name?: string; userCategory?: string | null } | null;
 type Outcome = "ok" | "missing" | "linked" | "reconciled" | "split";
 
 /**
  * Changes a transaction, or deletes it if `data` is null. Refuses what would
  * contradict the bank, a finished reconciliation, or the transaction's splits.
  */
-export async function changeTransaction(
-  id: string,
-  accountId: string,
-  data: { amount?: number; date?: Date; name?: string; userCategory?: string | null } | null
-): Promise<Outcome> {
-  return prisma.$transaction(async (tx) => {
-    await lockAccount(tx, accountId);
-    const current = await tx.transaction.findUnique({
-      where: { id },
-      include: { reconciliation: { select: { completedAt: true } }, splits: { select: { id: true } } },
-    });
-    if (!current) return "missing";
-    if (!isManual(current)) return "linked";
-    const movesMoney = !data || data.amount !== undefined || data.date !== undefined;
-    if (movesMoney && current.reconciliation?.completedAt) return "reconciled";
-    if (data?.amount !== undefined && data.amount !== current.amount && current.splits.length > 0) return "split";
+export const changeTransaction = (id: string, accountId: string, data: Change): Promise<Outcome> =>
+  prisma.$transaction((tx) => changeTransactionIn(tx, id, accountId, data));
 
-    if (data) await tx.transaction.update({ where: { id }, data });
-    else await tx.transaction.delete({ where: { id } });
-    await moveBalance(tx, accountId, data ? (data.amount ?? current.amount) - current.amount : -current.amount);
-    return "ok";
+/** The same, as part of a larger change. */
+export async function changeTransactionIn(tx: Tx, id: string, accountId: string, data: Change): Promise<Outcome> {
+  await lockAccount(tx, accountId);
+  const current = await tx.transaction.findUnique({
+    where: { id },
+    include: { reconciliation: { select: { completedAt: true } }, splits: { select: { id: true } } },
   });
+  if (!current) return "missing";
+  if (!isManual(current)) return "linked";
+  const movesMoney = !data || data.amount !== undefined || data.date !== undefined;
+  if (movesMoney && current.reconciliation?.completedAt) return "reconciled";
+  if (data?.amount !== undefined && data.amount !== current.amount && current.splits.length > 0) return "split";
+
+  if (data) await tx.transaction.update({ where: { id }, data });
+  else await tx.transaction.delete({ where: { id } });
+  await moveBalance(tx, accountId, data ? (data.amount ?? current.amount) - current.amount : -current.amount);
+  return "ok";
 }

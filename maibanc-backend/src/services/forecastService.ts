@@ -1,8 +1,9 @@
 import { prisma } from "../db/client";
 import { budgetsWithStatus } from "./budgets";
 import { getEffectiveCategoryAmounts } from "./effectiveCategories";
-import { dueAfter, type Frequency } from "./bills";
+import { dueAfter, leftToPay, type Frequency } from "./bills";
 import { addDays, addMonths, daysBetween, dayString, monthStart, toDay } from "./dates";
+import { paidSoFar } from "./invoices";
 import { loadLedger, sumAmounts, totals as ledgerTotals, type LedgerEntry } from "./ledger";
 import { addMoney, round2, sumMoney } from "./money";
 
@@ -159,29 +160,41 @@ export async function getBalanceProjection(workspaceId: string, today = toDay(da
   };
 }
 
-export type CalendarItem = { date: string; name: string; amount: number; kind: "bill" | "recurring"; status: "paid" | "overdue" | "expected" };
+export type CalendarItem = { date: string; name: string; amount: number; kind: "bill" | "invoice" | "recurring"; status: "paid" | "overdue" | "expected"; invoiceId?: string };
 
 // A charge not seen for this long has probably been cancelled.
 const RECURRING_STALE_DAYS = 45;
 
 /**
- * Bills and expected recurring charges that fall within `from` to `to`. A charge
+ * Bills, unpaid invoices and expected recurring charges that fall within `from` to `to`. A charge
  * that is also a bill shows once, as the bill. Recurring charges are only ever
  * predicted from today on: what already happened is in the transactions.
  */
 export async function getCalendarItems(workspaceId: string, from: Date, to: Date, today: Date): Promise<CalendarItem[]> {
-  const [bills, recurring] = await Promise.all([
-    prisma.bill.findMany({ where: { workspaceId }, include: { payments: { where: { dueDate: { gte: from, lte: to }, paidOn: { not: null } } } } }),
+  const [bills, recurring, invoices] = await Promise.all([
+    prisma.bill.findMany({ where: { workspaceId }, include: { payments: { where: { dueDate: { gte: from, lte: to }, paidOn: { not: null } } }, parts: true } }),
     detectRecurring(workspaceId, today),
+    prisma.invoice.findMany({
+      where: { workspaceId, kind: "invoice", status: "sent", dueDate: { gte: from, lte: to } },
+      include: { contact: { select: { name: true } }, payments: { select: { amount: true } } },
+    }),
   ]);
 
   const items: CalendarItem[] = [];
   for (const bill of bills) {
     for (const p of bill.payments) {
-      items.push({ date: dayString(p.dueDate), name: bill.name, amount: p.amount, kind: "bill", status: "paid" });
+      const earlier = bill.parts.filter((x) => x.dueDate.getTime() === p.dueDate.getTime()).map((x) => x.amount);
+      items.push({ date: dayString(p.dueDate), name: bill.name, amount: sumMoney([p.amount, ...earlier]), kind: "bill", status: "paid" });
     }
     for (let due = bill.nextDue; due && due <= to; due = dueAfter(bill.frequency as Frequency, bill.firstDue, due)) {
-      if (due >= from) items.push({ date: dayString(due), name: bill.name, amount: bill.amount, kind: "bill", status: due < today ? "overdue" : "expected" });
+      if (due >= from) items.push({ date: dayString(due), name: bill.name, amount: due === bill.nextDue ? leftToPay(bill) : bill.amount, kind: "bill", status: due < today ? "overdue" : "expected" });
+    }
+  }
+
+  for (const invoice of invoices) {
+    const amount = round2(invoice.total - paidSoFar(invoice));
+    if (amount > 0) {
+      items.push({ date: dayString(invoice.dueDate), name: `${invoice.contact.name}, ${invoice.number}`, amount, kind: "invoice", status: invoice.dueDate < today ? "overdue" : "expected", invoiceId: invoice.id });
     }
   }
 

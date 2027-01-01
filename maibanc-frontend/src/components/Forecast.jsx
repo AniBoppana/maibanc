@@ -59,14 +59,16 @@ function buildMonthGrid(year, month) {
   return cells;
 }
 
-const ITEM_STYLES = { paid: 'bg-green-soft', overdue: 'bg-coral-soft', bill: 'bg-blue-soft', recurring: 'bg-gold-soft' };
+const ITEM_STYLES = { paid: 'bg-green-soft', overdue: 'bg-coral-soft', bill: 'bg-blue-soft', invoice: 'bg-violet-soft', recurring: 'bg-gold-soft' };
 const itemStyle = (item) => ITEM_STYLES[item.status] ?? ITEM_STYLES[item.kind];
 const LEGEND = [
   ['bill', 'Bill due'],
-  ['overdue', 'Overdue bill'],
+  ['overdue', 'Overdue'],
   ['paid', 'Paid bill'],
   ['recurring', 'Expected recurring charge'],
 ];
+const itemTitle = (item) =>
+  `${item.name}, ${item.kind === 'recurring' ? 'about ' : ''}${money(item.amount)}${item.kind === 'invoice' ? ' owed to you' : ''}`;
 
 function MonthCalendar() {
   const navigate = useNavigate();
@@ -187,8 +189,8 @@ function MonthCalendar() {
               {dayItems.slice(0, 3).map((item, idx) => (
                 <button
                   key={idx}
-                  onClick={() => navigate('bills')}
-                  title={`${item.name}, ${item.kind === 'recurring' ? 'about ' : ''}${money(item.amount)}`}
+                  onClick={() => (item.kind === 'invoice' ? navigate('invoices', { invoiceId: item.invoiceId }) : navigate('bills'))}
+                  title={itemTitle(item)}
                   className={`mt-0.5 block w-full truncate rounded px-1.5 py-0.5 text-left font-body text-[11.5px] text-charcoal ${itemStyle(item)}`}
                 >
                   {item.name}
@@ -211,7 +213,7 @@ function MonthCalendar() {
         <p className="mt-3 font-body text-[12.5px] text-negative">Part of this month couldn't be loaded. Please reload the page.</p>
       )}
       <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-1.5 font-body text-[12px] text-charcoal-soft">
-        {LEGEND.map(([style, label]) => (
+        {(items?.some((i) => i.kind === 'invoice') ? [...LEGEND, ['invoice', 'Invoice due to you']] : LEGEND).map(([style, label]) => (
           <span key={style} className="flex items-center gap-1.5">
             <span className={`inline-block h-2.5 w-2.5 rounded-sm ${ITEM_STYLES[style]}`} />
             {label}

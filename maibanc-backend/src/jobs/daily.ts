@@ -1,14 +1,16 @@
 import "dotenv/config";
 import { prisma } from "../db/client";
 import { decrypt } from "../services/encryption";
+import { dayString, toDay } from "../services/dates";
+import { runRepeatingInvoices } from "../services/invoices";
 import { isOtherEnvironment } from "../services/plaidClient";
 import { syncInvestmentsForItem } from "../services/investmentsSync";
 import { takeDailySnapshot } from "../services/netWorthService";
 import { syncTransactionsForItem } from "../services/transactionSync";
 
 /**
- * Once a day: refresh every linked bank, then record each workspace's balances so
- * net worth history has no gaps. One bank failing never stops the rest; the
+ * Once a day: refresh every linked bank, record each workspace's balances so net
+ * worth history has no gaps, and draft the invoices that repeat. One bank failing never stops the rest; the
  * job exits non-zero if anything failed, so the scheduler can raise an alarm.
  */
 export async function runDaily(): Promise<number> {
@@ -32,6 +34,7 @@ export async function runDaily(): Promise<number> {
   }
   const workspaces = await prisma.workspace.findMany({ select: { id: true } });
   for (const { id } of workspaces) await attempt(`Snapshot for workspace ${id}`, () => takeDailySnapshot(id));
+  await attempt("Repeating invoices", () => runRepeatingInvoices(toDay(dayString(new Date()))));
 
   console.log(`Daily job: ${items.length} banks, ${workspaces.length} workspaces, ${failures} failures`);
   return failures;

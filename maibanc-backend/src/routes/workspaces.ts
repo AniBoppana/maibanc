@@ -26,6 +26,7 @@ workspacesRouter.get("/", async (req, res) => {
       kind: workspace.personalForUserId === null ? "business" : "personal",
       isOwnPersonal,
       role,
+      businessTools: workspace.businessTools ?? workspace.personalForUserId === null,
     };
   });
   workspaces.sort((a, b) => Number(b.isOwnPersonal) - Number(a.isOwnPersonal));
@@ -50,6 +51,6 @@ workspacesRouter.post("/", async (req, res) => {
   });
   await recordAudit(req, workspace.id, `Created the business "${workspace.name}"`, workspace.id);
   res.status(201).json({
-    workspace: { id: workspace.id, name: workspace.name, kind: "business", isOwnPersonal: false, role: "owner" },
+    workspace: { id: workspace.id, name: workspace.name, kind: "business", isOwnPersonal: false, role: "owner", businessTools: true },
   });
 });

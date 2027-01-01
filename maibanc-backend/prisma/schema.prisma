@@ -31,6 +31,7 @@ model Workspace {
   id                String   @id @default(cuid())
   name              String
   personalForUserId String?  @unique // set on a Personal workspace, null on a business
+  businessTools     Boolean? // whether the app shows its business pages; null: in a business only
   createdAt         DateTime @default(now())
 
   personalFor       User?             @relation(fields: [personalForUserId], references: [id], onDelete: Cascade)
@@ -44,6 +45,12 @@ model Workspace {
   savingsGoals      SavingsGoal[]
   groupedCategories GroupedCategory[]
   bills             Bill[]
+  contacts          Contact[]
+  invoices          Invoice[]
+  businessSettings  BusinessSettings?
+  mileageTrips      MileageTrip[]
+  mileageRates      MileageRate[]
+  categoryTaxLines  CategoryTaxLine[]
 }
 
 model Membership {
@@ -227,6 +234,9 @@ model Transaction {
   account           Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
   reassignedAccount Account?           @relation("ReassignedAccount", fields: [reassignedAccountId], references: [id], onDelete: SetNull)
   splits            TransactionSplit[]
+  invoicePayments   InvoicePayment[]
+  billPayments      BillPayment[]
+  billParts         BillPartPayment[]
   reconciliation    Reconciliation?    @relation(fields: [reconciliationId], references: [id], onDelete: SetNull)
 
   @@index([accountId])
@@ -343,27 +353,60 @@ model Bill {
   firstDue    DateTime  @db.Date
   nextDue     DateTime? @db.Date // null once a one-time bill is settled
   remindDays  Int       @default(3)
+  contactId   String? // the vendor
+  reference   String? // the vendor's own number for it
+  // Set when the bill counts as money owed, not only as a reminder: each due
+  // date is owed from this many days before it. Only due dates from owedFrom on
+  // count, so turning it on leaves earlier ones alone.
+  billedDays  Int?
+  owedFrom    DateTime? @db.Date
   createdAt   DateTime  @default(now())
 
-  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  account   Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account?          @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  contact   Contact?          @relation(fields: [contactId], references: [id], onDelete: SetNull)
   payments  BillPayment[]
+  parts     BillPartPayment[]
 
   @@index([workspaceId])
+  @@index([contactId])
 }
 
-// One settled due date: paid, or skipped (no paidOn).
+// One settled due date: paid, or skipped (no paidOn). With a transaction, it is
+// the same money as that bank transaction, as for InvoicePayment.
 model BillPayment {
-  id        String    @id @default(cuid())
-  billId    String
-  dueDate   DateTime  @db.Date
-  paidOn    DateTime? @db.Date
-  amount    Decimal   @db.Decimal(19, 4)
-  createdAt DateTime  @default(now())
+  id            String    @id @default(cuid())
+  billId        String
+  dueDate       DateTime  @db.Date
+  paidOn        DateTime? @db.Date
+  amount        Decimal   @db.Decimal(19, 4) // the last payment; any before it are in BillPartPayment
+  transactionId String?
+  setCountsAs   Boolean   @default(false)
+  createdAt     DateTime  @default(now())
 
-  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+  bill        Bill         @relation(fields: [billId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
 
   @@unique([billId, dueDate])
+  @@index([transactionId])
+}
+
+// Part of a due date paid before the rest, which leaves it open.
+model BillPartPayment {
+  id            String   @id @default(cuid())
+  billId        String
+  dueDate       DateTime @db.Date
+  paidOn        DateTime @db.Date
+  amount        Decimal  @db.Decimal(19, 4)
+  transactionId String?
+  setCountsAs   Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  bill        Bill         @relation(fields: [billId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([billId])
+  @@index([transactionId])
 }
 
 // Checking an account against a bank statement. Open until completedAt is set,
@@ -395,4 +438,178 @@ model DebtTerms {
   firstPaymentDate DateTime? @db.Date
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+// Someone the workspace does business with: a client, a vendor, or both.
+model Contact {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  isClient    Boolean   @default(true)
+  isVendor    Boolean   @default(false)
+  email       String?
+  phone       String?
+  address     String?
+  notes       String?
+  archivedAt  DateTime? // hidden from choices, but kept with its history
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  invoices  Invoice[]
+  bills     Bill[]
+
+  @@index([workspaceId])
+}
+
+// What appears on every invoice, and where the numbering has got to. Made the
+// first time it is needed.
+model BusinessSettings {
+  id             String  @id @default(cuid())
+  workspaceId    String  @unique
+  displayName    String? // the workspace's name if empty
+  details        String? // address, phone, registration numbers: printed as typed
+  paymentNote    String? // how to pay
+  invoicePrefix  String  @default("INV-")
+  estimatePrefix String  @default("EST-")
+  nextInvoice    Int     @default(1)
+  nextEstimate   Int     @default(1)
+  dueDays        Int     @default(30)
+  taxName        String  @default("Sales tax")
+  taxRate        Decimal @default(0) @db.Decimal(7, 4) // percent, for new invoices
+  basis          String  @default("cash") // cash | accrual: how statements open
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+}
+
+// An invoice or an estimate. Partly paid, paid and overdue are worked out from
+// the payments and dates (services/invoices.ts), never stored. The amounts are
+// stored, so that what was sent stays what it was.
+model Invoice {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  contactId     String
+  kind          String // invoice | estimate
+  number        String
+  status        String   @default("draft") // draft | sent | void; an estimate: draft | sent | accepted | declined
+  issueDate     DateTime @db.Date
+  dueDate       DateTime @db.Date // for an estimate, the last day it is valid
+  category      String   @default("Sales") // what the income counts as
+  taxName       String   @default("Sales tax")
+  taxRate       Decimal  @default(0) @db.Decimal(7, 4) // percent
+  discountType  String? // percent | amount
+  discountValue Decimal  @default(0) @db.Decimal(19, 4)
+  subtotal      Decimal  @db.Decimal(19, 4)
+  discount      Decimal  @db.Decimal(19, 4)
+  tax           Decimal  @db.Decimal(19, 4)
+  total         Decimal  @db.Decimal(19, 4)
+  notes         String?
+  automatic     Boolean  @default(false) // made by a RepeatingInvoice
+  estimateId    String? // the estimate it was made from
+  createdAt     DateTime @default(now())
+
+  workspace Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  contact   Contact           @relation(fields: [contactId], references: [id], onDelete: NoAction)
+  estimate  Invoice?          @relation("FromEstimate", fields: [estimateId], references: [id], onDelete: SetNull)
+  invoices  Invoice[]         @relation("FromEstimate")
+  lines     InvoiceLine[]
+  payments  InvoicePayment[]
+  repeat    RepeatingInvoice?
+
+  @@unique([workspaceId, kind, number])
+  @@index([contactId])
+  @@index([estimateId])
+}
+
+model InvoiceLine {
+  id          String  @id @default(cuid())
+  invoiceId   String
+  position    Int
+  description String
+  quantity    Decimal @db.Decimal(19, 4)
+  unitPrice   Decimal @db.Decimal(19, 4)
+  amount      Decimal @db.Decimal(19, 4)
+  taxable     Boolean @default(true)
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([invoiceId])
+}
+
+// Money received for an invoice. With a transaction, it is the same money as
+// that bank transaction (or part of it), and so is counted once.
+model InvoicePayment {
+  id               String   @id @default(cuid())
+  invoiceId        String
+  paidOn           DateTime @db.Date
+  amount           Decimal  @db.Decimal(19, 4)
+  note             String?
+  transactionId    String?
+  addedTransaction Boolean  @default(false) // the transaction was made with the payment, and goes with it
+  setCountsAs      Boolean  @default(false) // matching made the transaction count as income
+  createdAt        DateTime @default(now())
+
+  invoice     Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  transaction Transaction? @relation(fields: [transactionId], references: [id], onDelete: SetNull)
+
+  @@index([invoiceId])
+  @@index([transactionId])
+}
+
+// Makes a draft copy of an invoice on each date. Run by the daily job.
+model RepeatingInvoice {
+  id        String    @id @default(cuid())
+  invoiceId String    @unique
+  frequency String // as for bills, except once
+  firstDate DateTime  @db.Date
+  nextDate  DateTime  @db.Date
+  endDate   DateTime? @db.Date
+
+  invoice Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@index([nextDate])
+}
+
+// One drive in the mileage log.
+model MileageTrip {
+  id          String   @id @default(cuid())
+  workspaceId String
+  date        DateTime @db.Date
+  kind        String // business | medical | charity
+  miles       Decimal  @db.Decimal(9, 2)
+  origin      String?
+  destination String?
+  purpose     String
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId, date])
+}
+
+// The workspace's own rate per mile, from a day to the end of that year, in
+// place of the IRS rates in services/mileage.ts.
+model MileageRate {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  kind          String
+  effectiveFrom DateTime @db.Date
+  rate          Decimal  @db.Decimal(9, 4) // dollars
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind, effectiveFrom])
+}
+
+// The Schedule C line a category belongs on, where the user chose one. Other
+// categories get the suggestion in services/scheduleC.ts.
+model CategoryTaxLine {
+  id          String @id @default(cuid())
+  workspaceId String
+  kind        String // income | expense: a category can have both
+  category    String
+  line        String // a key from services/scheduleC.ts, because line numbers change from year to year
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, kind, category])
 }
