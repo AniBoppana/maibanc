@@ -88,6 +88,29 @@ test("bills are on the calendar: paid, overdue and expected", { skip }, async ()
   assert.equal((await range("2026-01-01", "2026-12-31")).status, 400);
 });
 
+test("unpaid invoices, and bills partly paid, show what is left", { skip }, async () => {
+  const client = (await app.call("POST", "/api/contacts", { name: "Acme", isClient: true }, "planner")).body.contact.id;
+  const invoice = async (dueDate: string, unitPrice: number) => {
+    const made = await app.call("POST", "/api/invoices", { contactId: client, issueDate: "2026-06-01", dueDate, lines: [{ description: "Work", quantity: 1, unitPrice }] }, "planner");
+    return made.body.invoice.id as string;
+  };
+  const late = await invoice("2026-06-05", 500);
+  const paid = await invoice("2026-06-20", 200);
+  await invoice("2026-06-25", 900); // still a draft
+  for (const id of [late, paid]) assert.equal((await app.call("POST", `/api/invoices/${id}/status`, { status: "sent" }, "planner")).status, 204);
+  await app.call("POST", `/api/invoices/${late}/payments`, { amount: 120, paidOn: "2026-06-10" }, "planner");
+  await app.call("POST", `/api/invoices/${paid}/payments`, { amount: 200, paidOn: "2026-06-10" }, "planner");
+  const printer = (await app.call("POST", "/api/bills", { name: "Printer", amount: 300, frequency: "once", nextDue: "2026-06-28" }, "planner")).body.bill.id;
+  await app.call("POST", `/api/bills/${printer}/pay`, { dueDate: "2026-06-28", amount: 100, paidOn: "2026-06-10", part: true }, "planner");
+
+  const shown = async () =>
+    (await forecast.getCalendarItems(workspaceId, toDay("2026-06-01"), toDay("2026-06-30"), toDay("2026-06-15")))
+      .filter((i) => i.kind === "invoice" || i.name === "Printer").map((i) => [i.date, i.name, i.amount, i.status]);
+  assert.deepEqual(await shown(), [["2026-06-05", "Acme, INV-0001", 380, "overdue"], ["2026-06-28", "Printer", 200, "expected"]]);
+  await app.call("POST", `/api/bills/${printer}/pay`, { dueDate: "2026-06-28", paidOn: "2026-06-12" }, "planner");
+  assert.deepEqual((await shown())[1], ["2026-06-28", "Printer", 300, "paid"]);
+});
+
 test("month-end estimates use what usually follows, not today's pace", { skip }, async () => {
   // After the 15th, the past three months had groceries of 90 + 120 + 60, streaming of 30, and the
   // old app's last 7: 307 / 3 = 102.33 out. In: one payroll of 2,000.
