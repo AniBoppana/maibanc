@@ -126,7 +126,7 @@ export async function job(event: { job?: string; key?: string }) {
   } else if (event.job === "migrate") {
     // The database is only reachable from here, so releases update it with this job.
     const { execFileSync } = await import("node:child_process");
-    const cli = [`${__dirname}/node_modules/prisma/build/index.js`, "migrate", "deploy", "--schema", `${__dirname}/prisma/schema.prisma`];
+    const cli = [`${__dirname}/migrate/build/index.js`, "migrate", "deploy", "--schema", `${__dirname}/prisma/schema.prisma`];
     return execFileSync(process.execPath, cli, {
       env: { ...process.env, HOME: "/tmp", CHECKPOINT_DISABLE: "1", PRISMA_SCHEMA_ENGINE_BINARY: `${__dirname}/schema-engine` },
       encoding: "utf8",

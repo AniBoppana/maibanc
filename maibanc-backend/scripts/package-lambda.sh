@@ -22,9 +22,9 @@ node -e '
 '
 mv "$out/schema-engine-linux-arm64-openssl-3.0.x" "$out/schema-engine"
 chmod 755 "$out/schema-engine"
-mkdir -p "$out/node_modules/prisma/build"
-cp node_modules/prisma/package.json "$out/node_modules/prisma/"
-cp node_modules/prisma/build/{index.js,prisma_schema_build_bg.wasm} "$out/node_modules/prisma/build/"
+npx esbuild node_modules/prisma/build/index.js --bundle --platform=node --target=node24 --log-level=error --outfile="$out/migrate/build/index.js"
+cp node_modules/prisma/build/prisma_schema_build_bg.wasm "$out/migrate/build/"
+cp node_modules/prisma/package.json "$out/migrate/" # it reads its version from here
 cp -R prisma "$out/prisma"
 (cd "$out" && zip -qr ../jobs.zip .)
 du -h api.zip jobs.zip
