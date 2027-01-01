@@ -17,6 +17,7 @@ import Insights from './components/Insights';
 import ConnectBank from './components/ConnectBank';
 import SidebarAccounts from './components/SidebarAccounts';
 import Workspace from './components/Workspace';
+import Contacts from './components/Contacts';
 import InviteBanner from './components/InviteBanner';
 import api, { describeError, setClerkTokenGetter } from './api';
 import { getWorkspaceId, ROLE_LABELS, setWorkspaceId, useWorkspace, WorkspaceContext } from './workspace';
@@ -36,6 +37,8 @@ import {
   IconReceipt,
   IconCheck,
   IconTrendDown,
+  IconContact,
+  IconMenu,
 } from './Icons';
 import './App.css';
 import './monarch.css';
@@ -67,6 +70,8 @@ const PAGES = [
   { id: 'tax', label: 'Tax Report', icon: IconFile, component: TaxReport },
   { id: 'business', label: 'Business P&L', icon: IconBriefcase, component: BusinessPnL },
   { id: 'insights', label: 'Insights', icon: IconSpark, component: Insights },
+  // Only where business tools are on (Workspace page).
+  { id: 'contacts', label: 'Clients & Vendors', icon: IconContact, component: Contacts, business: true },
   { id: 'connect', label: 'Connect Bank', icon: IconBank, component: ConnectBank },
   { id: 'workspace', label: 'Workspace', icon: IconPeople, component: Workspace },
 ];
@@ -168,8 +173,19 @@ function WorkspaceSwitcher() {
   );
 }
 
+function NavItem({ page, active, onSelect }) {
+  const Icon = page.icon;
+  return (
+    <button data-active={active} aria-current={active ? 'page' : undefined} onClick={() => onSelect(page.id)} className="mc-nav-item">
+      <Icon className="h-[18px] w-[18px] shrink-0" />
+      {page.label}
+    </button>
+  );
+}
+
 function AppShell() {
   const { current } = useWorkspace();
+  const pages = PAGES.filter((p) => !p.business || current.businessTools);
   // Plaid OAuth institutions (Fidelity, etc.) navigate the whole tab away
   // and back to this URL with ?oauth_state_id=... — land on Connect Bank so
   // ConnectBank's resume logic actually mounts and runs. Otherwise the
@@ -177,49 +193,64 @@ function AppShell() {
   // the dashboard.
   const [currentPage, setCurrentPageState] = useState(() => {
     if (window.location.search.includes('oauth_state_id')) return 'connect';
-    const fromHash = window.location.hash.slice(1);
-    return PAGES.some((p) => p.id === fromHash) ? fromHash : 'dashboard';
+    return window.location.hash.slice(1);
   });
-  const ActivePage = PAGES.find((p) => p.id === currentPage)?.component ?? Dashboard;
+  const active = pages.find((p) => p.id === currentPage) ?? pages[0];
+  const ActivePage = active.component;
   const [pageParams, setPageParams] = useState(null);
+  const [menuOpen, setMenuOpen] = useState(false); // small screens only
 
   const navigate = (id, params = null) => {
     setPageParams(params);
     setCurrentPageState(id);
+    setMenuOpen(false);
     window.history.replaceState(null, '', `#${id}`);
+    window.scrollTo({ top: 0 });
   };
+  const navItem = (page) => <NavItem key={page.id} page={page} active={page === active} onSelect={navigate} />;
+  const business = pages.filter((p) => p.business);
 
   return (
-    <div className="mc-shell flex">
-      <aside className="mc-sidebar flex w-64 shrink-0 flex-col overflow-y-auto px-4 py-6">
+    <div className="mc-shell md:flex">
+      <header className="mc-topbar sticky top-0 z-30 flex items-center justify-between px-4 py-3 md:hidden">
+        <img src="/logo.svg" alt="Maibanc" className="h-6 w-auto" />
+        <button
+          onClick={() => setMenuOpen((open) => !open)}
+          aria-expanded={menuOpen}
+          aria-controls="sidebar"
+          className="mc-btn-secondary flex items-center gap-2"
+        >
+          <IconMenu className="h-4 w-4" />
+          {menuOpen ? 'Close' : 'Menu'}
+        </button>
+      </header>
+      <aside
+        id="sidebar"
+        className={`mc-sidebar w-full shrink-0 flex-col overflow-y-auto px-4 py-6 md:flex md:w-64 ${menuOpen ? 'flex' : 'hidden'}`}
+      >
         <div className="mb-8 flex items-center justify-between px-2">
           <img src="/logo.svg" alt="Maibanc" className="h-7 w-auto" />
           <UserButton appearance={CLERK_APPEARANCE} />
         </div>
         <WorkspaceSwitcher />
         <nav className="flex flex-col gap-1">
-          {PAGES.map((page) => {
-            const Icon = page.icon;
-            return (
-              <button
-                key={page.id}
-                data-active={currentPage === page.id}
-                onClick={() => navigate(page.id)}
-                className="mc-nav-item"
-              >
-                <Icon className="h-[18px] w-[18px] shrink-0" />
-                {page.label}
-              </button>
-            );
-          })}
+          {pages.filter((p) => !p.business).map(navItem)}
+          {business.length > 0 && (
+            <>
+              <div className="mt-4 px-3.5 pb-1 font-body text-[10.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
+                Running a Business
+              </div>
+              {business.map(navItem)}
+            </>
+          )}
         </nav>
         <SidebarAccounts />
       </aside>
 
-      <main className="min-h-screen flex-1 overflow-y-auto">
+      <main className={`min-h-screen min-w-0 flex-1 overflow-y-auto ${menuOpen ? 'hidden md:block' : ''}`}>
         <NavigationContext.Provider value={navigate}>
           <InviteBanner />
-          <ActivePage key={current.id} params={pageParams} />
+          <ActivePage key={`${current.id}:${active.id}`} params={pageParams} />
         </NavigationContext.Provider>
       </main>
     </div>

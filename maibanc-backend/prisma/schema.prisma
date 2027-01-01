@@ -31,6 +31,7 @@ model Workspace {
   id                String   @id @default(cuid())
   name              String
   personalForUserId String?  @unique // set on a Personal workspace, null on a business
+  businessTools     Boolean? // whether the app shows its business pages; null: in a business only
   createdAt         DateTime @default(now())
 
   personalFor       User?             @relation(fields: [personalForUserId], references: [id], onDelete: Cascade)
@@ -44,6 +45,7 @@ model Workspace {
   savingsGoals      SavingsGoal[]
   groupedCategories GroupedCategory[]
   bills             Bill[]
+  contacts          Contact[]
 }
 
 model Membership {
@@ -395,4 +397,23 @@ model DebtTerms {
   firstPaymentDate DateTime? @db.Date
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
+}
+
+// Someone the workspace does business with: a client, a vendor, or both.
+model Contact {
+  id          String    @id @default(cuid())
+  workspaceId String
+  name        String
+  isClient    Boolean   @default(true)
+  isVendor    Boolean   @default(false)
+  email       String?
+  phone       String?
+  address     String?
+  notes       String?
+  archivedAt  DateTime? // hidden from choices, but kept with its history
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
 }

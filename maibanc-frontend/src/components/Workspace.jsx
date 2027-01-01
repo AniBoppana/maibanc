@@ -79,6 +79,39 @@ function RenameBusiness({ current, onRenamed }) {
   );
 }
 
+// The business pages are out of the way for people who don't need them, in any kind of workspace.
+function BusinessTools({ current }) {
+  const queryClient = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: async () => api.patch('/api/workspace/business-tools', { enabled: !current.businessTools }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ['workspaces'] });
+      queryClient.invalidateQueries({ queryKey: ['audit-log'] });
+    },
+  });
+  return (
+    <div className="mc-card mb-6 p-6">
+      <div className="flex items-center justify-between gap-4">
+        <h2 className="font-display text-[15px] font-bold text-charcoal">Business Tools</h2>
+        <button
+          className="mc-toggle"
+          data-on={String(current.businessTools)}
+          role="switch"
+          aria-checked={current.businessTools}
+          aria-label="Business tools"
+          onClick={() => toggle.mutate()}
+          disabled={toggle.isPending}
+        />
+      </div>
+      <p className="mt-1 max-w-lg font-body text-[12.5px] text-charcoal-soft">
+        Adds clients, invoices, money owed, mileage, statements and Schedule C to the menu for everyone in {current.name}. Turning this off
+        hides them and keeps their records.
+      </p>
+      {toggle.error && <p className="mt-2 font-body text-[12.5px] text-negative">{describeError(toggle.error, 'That did not work.')}</p>}
+    </div>
+  );
+}
+
 function People({ showStamp }) {
   const queryClient = useQueryClient();
   const [email, setEmail] = useState('');
@@ -314,6 +347,7 @@ export default function Workspace() {
           }}
         />
       )}
+      {isOwner && <BusinessTools current={current} />}
       {isOwner && <People showStamp={showStamp} />}
       <AddBusiness />
       {isOwner && <AuditLog />}

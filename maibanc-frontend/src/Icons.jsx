@@ -163,3 +163,25 @@ export function IconTrendDown({ className }) {
     </svg>
   );
 }
+
+export function IconContact({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="4" y="5" width="16" height="14" rx="1.8" />
+      <circle cx="9.5" cy="10.5" r="1.9" />
+      <path d="M6.5 16c0-1.6 1.3-2.6 3-2.6s3 1 3 2.6" />
+      <line x1="15" y1="10" x2="17.5" y2="10" />
+      <line x1="15" y1="13.5" x2="17.5" y2="13.5" />
+    </svg>
+  );
+}
+
+export function IconMenu({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <line x1="4" y1="7" x2="20" y2="7" />
+      <line x1="4" y1="12" x2="20" y2="12" />
+      <line x1="4" y1="17" x2="20" y2="17" />
+    </svg>
+  );
+}

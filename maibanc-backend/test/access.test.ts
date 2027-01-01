@@ -24,6 +24,7 @@ const csv = () => {
 
 const ROUTES: Record<string, Case> = {
   "PATCH /api/workspace": { body: () => ({ name: "New name" }), ownerOnly: true },
+  "PATCH /api/workspace/business-tools": { body: () => ({ enabled: false }), ownerOnly: true, status: 204 },
   "GET /api/workspace/members": { ownerOnly: true },
   "PATCH /api/workspace/members/:id": { path: (i) => `/api/workspace/members/${i.member}`, body: () => ({ role: "viewer" }), ownerOnly: true, status: 204 },
   "DELETE /api/workspace/members/:id": { path: (i) => `/api/workspace/members/${i.member}`, ownerOnly: true, status: 204 },
@@ -119,6 +120,11 @@ const ROUTES: Record<string, Case> = {
   "PUT /api/debts/:id": { path: (i) => `/api/debts/${i.card}`, body: () => ({ annualRate: 20, minimumPayment: 25 }) },
   "DELETE /api/debts/:id": { path: (i) => `/api/debts/${i.card}`, status: 204 },
   "GET /api/debts/:id/schedule": { path: (i) => `/api/debts/${i.card}/schedule` },
+
+  "GET /api/contacts": {},
+  "POST /api/contacts": { body: () => ({ name: "Acme" }), status: 201 },
+  "PATCH /api/contacts/:id": { path: (i) => `/api/contacts/${i.contact}`, body: () => ({ archived: true }) },
+  "DELETE /api/contacts/:id": { path: (i) => `/api/contacts/${i.contact}`, status: 204 },
 };
 // These work for anyone signed in, so they are tested one by one below.
 const PERSONAL = ["GET /api/workspaces", "POST /api/workspaces", "POST /api/invitations/lookup", "POST /api/invitations/accept"];
@@ -192,11 +198,13 @@ async function seed() {
       payments: { create: { dueDate: new Date("2020-01-01"), amount: 5 } },
     },
   });
+  const contact = await prisma.contact.create({ data: { ...scoped, name: "secret client", notes: "secret note" } });
   await prisma.debtTerms.create({ data: { accountId: card.id, annualRate: 10, minimumPayment: 20 } });
   return {
     people, personal, workspace, outsiderWorkspace, member: memberIds.bookkeeper, item: item.id, account: account.id, card: card.id,
     transaction: transaction.id, budget: budget.id, rule: rule.id, goal: goal.id, group: group.id, invitation: invitation.id,
     cash: cash.id, cashTransaction: cashTransaction.id, reconciliation: reconciliation.id, bill: bill.id,
+    contact: contact.id,
   };
 }
 
@@ -297,6 +305,7 @@ test("a customer cannot read or change another customer's data on any route", { 
         prisma.plaidItem.findMany({ where, include: { accounts: { include: { transactions: { include: { splits: true } }, holdings: true, reconciliations: true, debtTerms: true } } } }),
         prisma.budget.findMany({ where }), prisma.categoryRule.findMany({ where }), prisma.savingsGoal.findMany({ where }), prisma.groupedCategory.findMany({ where }),
         prisma.bill.findMany({ where, include: { payments: true } }),
+        prisma.contact.findMany({ where }),
       ])
     );
   };

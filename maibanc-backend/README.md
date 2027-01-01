@@ -60,6 +60,7 @@ Days are stored as midnight UTC. Requests that depend on the current day take `?
 | POST | /api/plaid/webhook | Plaid webhook receiver |
 | GET, POST | /api/workspaces | List your workspaces, add a business |
 | PATCH | /api/workspace | Rename a business (owners) |
+| PATCH | /api/workspace/business-tools | Show or hide the business pages (owners) |
 | GET | /api/workspace/members | People and open invitations (owners) |
 | PATCH, DELETE | /api/workspace/members/:id | Change a role, remove someone (owners) |
 | POST | /api/workspace/invitations | Create an invitation link for one email address (owners) |
@@ -91,6 +92,8 @@ Days are stored as midnight UTC. Requests that depend on the current day take `?
 | GET | /api/debts | Cards and loans, with snowball and avalanche plans (`?extra=`) |
 | PUT, DELETE | /api/debts/:id | Set or forget a debt's rate and payment |
 | GET | /api/debts/:id/schedule | Loan schedule and what is left (`?extra=`) |
+| GET, POST | /api/contacts | List or add clients and vendors |
+| PATCH, DELETE | /api/contacts/:id | Change, archive or delete one |
 | GET | /api/forecast | All forecast data in one response |
 
 ## Testing with Plaid sandbox

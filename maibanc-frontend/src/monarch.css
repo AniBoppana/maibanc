@@ -12,6 +12,18 @@
   border-right: 1px solid var(--color-line);
 }
 
+.mc-topbar {
+  background: var(--color-card);
+  border-bottom: 1px solid var(--color-line);
+}
+
+/* Pages are laid out for a desktop; give their content the room on a phone. */
+@media (max-width: 640px) {
+  .mc-shell main > .p-10 {
+    padding: 20px 16px;
+  }
+}
+
 .mc-nav-item {
   display: flex;
   align-items: center;
