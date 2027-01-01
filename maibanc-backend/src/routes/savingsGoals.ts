@@ -2,6 +2,7 @@ import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
 import { audit, dollars } from "../middleware/audit";
+import { moneyInput, positiveMoney } from "../services/money";
 
 export const savingsGoalsRouter = Router();
 
@@ -33,10 +34,10 @@ savingsGoalsRouter.get("/", async (req, res) => {
 
 const createSchema = z.object({
   name: z.string().min(1),
-  targetAmount: z.number().positive(),
+  targetAmount: positiveMoney,
   targetDate: z.string().optional(),
   linkedAccountId: z.string().optional(),
-  currentAmount: z.number().min(0).optional(),
+  currentAmount: moneyInput.refine((n) => n >= 0).optional(),
 });
 
 savingsGoalsRouter.post("/", async (req, res) => {
@@ -73,9 +74,9 @@ savingsGoalsRouter.post("/", async (req, res) => {
 
 const updateSchema = z.object({
   name: z.string().min(1).optional(),
-  targetAmount: z.number().positive().optional(),
+  targetAmount: positiveMoney.optional(),
   targetDate: z.string().nullable().optional(),
-  currentAmount: z.number().min(0).optional(),
+  currentAmount: moneyInput.refine((n) => n >= 0).optional(),
 });
 
 savingsGoalsRouter.patch("/:id", async (req, res) => {

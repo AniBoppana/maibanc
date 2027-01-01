@@ -42,6 +42,7 @@ model Workspace {
   categoryRules     CategoryRule[]
   savingsGoals      SavingsGoal[]
   groupedCategories GroupedCategory[]
+  bills             Bill[]
 }
 
 model Membership {
@@ -116,6 +117,8 @@ model PlaidItem {
   @@index([workspaceId])
 }
 
+// type: depository | credit | investment | loan (the bank's words), or asset for
+// a home, vehicle or other possession whose value is kept by hand.
 model Account {
   id               String   @id @default(cuid())
   plaidAccountId   String   @unique
@@ -137,6 +140,9 @@ model Account {
   holdings               Holding[]
   snapshots              BalanceSnapshot[]
   savingsGoals           SavingsGoal[]
+  reconciliations        Reconciliation[]
+  bills                  Bill[]
+  debtTerms              DebtTerms?
 
   @@index([itemId])
 }
@@ -209,17 +215,21 @@ model Transaction {
   // expense accidentally charged to a personal card) — bookkeeping-only, never touches the real
   // Plaid account/transaction, but is what Business P&L and per-account views should attribute it to.
   pending             Boolean  @default(false)
+  tags                String[] @default([])
+  reconciliationId    String? // the statement this was ticked off against
   createdAt           DateTime @default(now())
 
   account           Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
   reassignedAccount Account?           @relation("ReassignedAccount", fields: [reassignedAccountId], references: [id], onDelete: SetNull)
   splits            TransactionSplit[]
+  reconciliation    Reconciliation?    @relation(fields: [reconciliationId], references: [id], onDelete: SetNull)
 
   @@index([accountId])
   @@index([date])
   @@index([category])
   @@index([taxCategory])
   @@index([reassignedAccountId])
+  @@index([reconciliationId])
 }
 
 // When present for a transaction, its amount is spread across these
@@ -293,18 +303,91 @@ model GroupedCategory {
   @@index([workspaceId])
 }
 
+// With rollover, whatever is left (or overspent) each month is carried into the
+// next. The carry is worked out from transactions since rolloverFrom, on top of
+// carryIn, which holds what was carried before the amount last changed.
 model Budget {
-  id          String   @id @default(cuid())
-  workspaceId String
-  userId      String? // unused; kept so the release before workspaces can still run
-  category    String
-  amount      Decimal  @db.Decimal(19, 4)
-  period      String   @default("monthly")
-  createdAt   DateTime @default(now())
-  updatedAt   DateTime @updatedAt
+  id           String    @id @default(cuid())
+  workspaceId  String
+  userId       String? // unused; kept so the release before workspaces can still run
+  category     String
+  amount       Decimal   @db.Decimal(19, 4)
+  period       String    @default("monthly")
+  rollover     Boolean   @default(false)
+  rolloverFrom DateTime? @db.Date // first day of a month
+  carryIn      Decimal   @default(0) @db.Decimal(19, 4)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
   @@unique([workspaceId, category, period])
   @@unique([userId, category, period]) // goes with userId
+}
+
+// Something to pay on a schedule. Due dates count from firstDue, so a bill due
+// on the 31st returns to the 31st after a shorter month.
+model Bill {
+  id          String    @id @default(cuid())
+  workspaceId String
+  accountId   String? // paid from
+  name        String
+  amount      Decimal   @db.Decimal(19, 4)
+  category    String?
+  frequency   String // once | weekly | biweekly | monthly | quarterly | yearly
+  firstDue    DateTime  @db.Date
+  nextDue     DateTime? @db.Date // null once a one-time bill is settled
+  remindDays  Int       @default(3)
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  payments  BillPayment[]
+
+  @@index([workspaceId])
+}
+
+// One settled due date: paid, or skipped (no paidOn).
+model BillPayment {
+  id        String    @id @default(cuid())
+  billId    String
+  dueDate   DateTime  @db.Date
+  paidOn    DateTime? @db.Date
+  amount    Decimal   @db.Decimal(19, 4)
+  createdAt DateTime  @default(now())
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@unique([billId, dueDate])
+}
+
+// Checking an account against a bank statement. Open until completedAt is set,
+// which needs the ticked transactions to explain the statement exactly.
+model Reconciliation {
+  id             String    @id @default(cuid())
+  accountId      String
+  statementDate  DateTime  @db.Date
+  openingBalance Decimal   @db.Decimal(19, 4)
+  closingBalance Decimal   @db.Decimal(19, 4)
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  account      Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([accountId])
+}
+
+// What a credit card or loan costs. The last three are for loans with a fixed
+// schedule, and are all set or all empty.
+model DebtTerms {
+  id               String    @id @default(cuid())
+  accountId        String    @unique
+  annualRate       Decimal   @db.Decimal(7, 4) // percent, e.g. 6.25
+  minimumPayment   Decimal   @db.Decimal(19, 4) // each month
+  originalAmount   Decimal?  @db.Decimal(19, 4)
+  termMonths       Int?
+  firstPaymentDate DateTime? @db.Date
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 }

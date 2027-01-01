@@ -120,7 +120,7 @@ export function classify(transactions: ClassifiableTransaction[]): Kind[] {
   return kinds;
 }
 
-export type LedgerFilter = { from?: Date; to?: Date; accountIds?: string[]; businessOnly?: boolean };
+export type LedgerFilter = { from?: Date; to?: Date; accountIds?: string[]; tag?: string; businessOnly?: boolean };
 
 async function loadClassified(workspaceId: string, filter: LedgerFilter) {
   const margin = PAIR_WINDOW_DAYS * DAY_MS;
@@ -147,6 +147,7 @@ async function loadClassified(workspaceId: string, filter: LedgerFilter) {
       (t) =>
         (!filter.from || t.date >= filter.from) &&
         (!filter.to || t.date <= filter.to) &&
+        (!filter.tag || t.tags.includes(filter.tag)) &&
         (!wanted || wanted.has(t.effectiveAccount.id)) &&
         (!filter.businessOnly || t.effectiveAccount.isBusiness)
     );

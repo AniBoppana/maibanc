@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Exact arithmetic on money held as numbers. Amounts are stored with four
  * decimals, so rounding each step to four gives the true sum: floating point
@@ -18,3 +20,7 @@ export const addMoney = (a: number, b: number | null | undefined) => (toUnits(a)
 /** Exact sum, to the cent. Missing amounts count as nothing. */
 export const sumMoney = (amounts: (number | null | undefined)[]) =>
   round2(amounts.reduce<number>((units, n) => units + toUnits(n ?? 0), 0) / UNITS);
+
+/** An amount typed by a person: whole cents, and small enough to store and add exactly. */
+export const moneyInput = z.number().finite().gt(-1e11).lt(1e11).transform(round2);
+export const positiveMoney = moneyInput.refine((n) => n > 0, "Enter an amount above zero.");

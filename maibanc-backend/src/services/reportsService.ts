@@ -1,9 +1,10 @@
 import { prisma } from "../db/client";
+import { ASSET_TYPES, LIABILITY_TYPES, netWorthOf } from "./accounts";
 import { businessEntries, loadLedger, monthlyTotals, sumAmounts, totals, totalsByCategory } from "./ledger";
-import { addMoney, round2, sumMoney } from "./money";
+import { addMoney, round2 } from "./money";
 import { estimateAnnualTax } from "./taxConstants";
 
-export type ReportFilter = { from?: Date; to?: Date; accountIds?: string[] };
+export type ReportFilter = { from?: Date; to?: Date; accountIds?: string[]; tag?: string };
 
 function accountScope(workspaceId: string, filter: ReportFilter) {
   return {
@@ -12,9 +13,11 @@ function accountScope(workspaceId: string, filter: ReportFilter) {
   };
 }
 
-function dateScope(filter: ReportFilter) {
-  if (!filter.from && !filter.to) return {};
+function dateAndTagScope(filter: ReportFilter) {
+  const tag = filter.tag ? { tags: { has: filter.tag } } : {};
+  if (!filter.from && !filter.to) return tag;
   return {
+    ...tag,
     date: {
       ...(filter.from ? { gte: filter.from } : {}),
       ...(filter.to ? { lte: filter.to } : {}),
@@ -82,24 +85,21 @@ export async function balanceSheetReport(workspaceId: string, filter: ReportFilt
     select: { id: true, name: true, nickname: true, type: true, subtype: true, currentBalance: true },
   });
 
-  const assets = accounts.filter((a) => ["depository", "investment"].includes(a.type));
-  const liabilities = accounts.filter((a) => ["credit", "loan"].includes(a.type));
-  const sum = (list: typeof accounts) => sumMoney(list.map((a) => a.currentBalance));
+  const assets = accounts.filter((a) => ASSET_TYPES.includes(a.type));
+  const liabilities = accounts.filter((a) => LIABILITY_TYPES.includes(a.type));
 
   return {
     asOf: new Date().toISOString().slice(0, 10),
     assets: assets.map((a) => ({ id: a.id, name: a.nickname ?? a.name, subtype: a.subtype, balance: a.currentBalance ?? 0 })),
     liabilities: liabilities.map((a) => ({ id: a.id, name: a.nickname ?? a.name, subtype: a.subtype, balance: a.currentBalance ?? 0 })),
-    totalAssets: sum(assets),
-    totalLiabilities: sum(liabilities),
-    netWorth: round2(sum(assets) - sum(liabilities)),
+    ...netWorthOf(accounts),
   };
 }
 
 /** Transaction Detail: the raw filtered ledger, newest first. */
 export async function transactionDetailReport(workspaceId: string, filter: ReportFilter) {
   const transactions = await prisma.transaction.findMany({
-    where: { account: accountScope(workspaceId, filter), ...dateScope(filter) },
+    where: { account: accountScope(workspaceId, filter), ...dateAndTagScope(filter) },
     orderBy: [{ date: "desc" }, { id: "desc" }],
     take: 1000,
     include: { account: { select: { id: true, name: true, nickname: true } } },
@@ -122,7 +122,7 @@ export async function transactionDetailReport(workspaceId: string, filter: Repor
 /** Tax Summary: totals by tax category over an arbitrary range, same categories used for the tax export CSV. */
 export async function taxSummaryReport(workspaceId: string, filter: ReportFilter) {
   const tagged = await prisma.transaction.findMany({
-    where: { account: accountScope(workspaceId, filter), taxCategory: { not: null }, ...dateScope(filter) },
+    where: { account: accountScope(workspaceId, filter), taxCategory: { not: null }, ...dateAndTagScope(filter) },
     select: { taxCategory: true, amount: true },
   });
 

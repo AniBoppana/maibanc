@@ -2,9 +2,13 @@ import { Router, type Request } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
 import { audit, categoryName, dollars } from "../middleware/audit";
+import { ruleMatcher } from "../services/categoryRules";
 import { decrypt } from "../services/encryption";
 import { syncAllItemsForWorkspace } from "../services/transactionSync";
-import { sumMoney, toCents } from "../services/money";
+import { dayInput } from "../services/dates";
+import { addTransaction, changeTransaction, isManual } from "../services/manualTransactions";
+import { moneyInput, sumMoney, toCents } from "../services/money";
+import { allTags, normalizeTags, renameTag, tagsInput } from "../services/tags";
 import { getMonthlySummary } from "../services/forecastService";
 import { getAllKnownCategories } from "../services/effectiveCategories";
 
@@ -23,6 +27,7 @@ const listQuerySchema = z.object({
   from: z.string().optional(),
   to: z.string().optional(),
   search: z.string().optional(),
+  tag: z.string().optional(),
   limit: z.coerce.number().int().min(1).max(500).default(100),
   cursor: z.string().optional(),
 });
@@ -30,7 +35,7 @@ const listQuerySchema = z.object({
 /**
  * GET /api/transactions
  * Lists the workspace's transactions, newest first.
- * Supports filtering by category, date range, free-text search, and
+ * Supports filtering by category, tag, date range, free-text search, and
  * cursor-based pagination.
  */
 transactionsRouter.get("/", async (req, res) => {
@@ -39,7 +44,7 @@ transactionsRouter.get("/", async (req, res) => {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
-  const { category, from, to, search, limit, cursor } = parsed.data;
+  const { category, from, to, search, tag, limit, cursor } = parsed.data;
 
   // Built as an AND array (rather than spreading each condition's own OR key
   // straight into the where object) because category and search each need
@@ -52,6 +57,7 @@ transactionsRouter.get("/", async (req, res) => {
     // filter on its old raw category — the override is meant to replace it.
     conditions.push({ OR: [{ userCategory: category }, { AND: [{ userCategory: null }, { category }] }] });
   }
+  if (tag) conditions.push({ tags: { has: tag } });
   if (from || to) {
     conditions.push({
       date: {
@@ -81,10 +87,149 @@ transactionsRouter.get("/", async (req, res) => {
       account: { select: { id: true, name: true, nickname: true, mask: true, type: true } },
       reassignedAccount: { select: { id: true, name: true, nickname: true } },
       splits: true,
+      reconciliation: { select: { completedAt: true } },
     },
   });
 
-  res.json({ transactions });
+  res.json({
+    transactions: transactions.map(({ reconciliation, ...t }) => ({
+      ...t,
+      isManual: isManual(t),
+      isReconciled: Boolean(reconciliation?.completedAt),
+    })),
+  });
+});
+
+const categoryInput = z.string().trim().min(1).max(60).nullable();
+const newTransactionSchema = z.object({
+  accountId: z.string(),
+  date: dayInput,
+  name: z.string().trim().min(1).max(200),
+  amount: moneyInput.refine((n) => n !== 0),
+  category: categoryInput.optional(),
+  tags: tagsInput.optional(),
+});
+
+/**
+ * POST /api/transactions
+ * Body: { accountId, date, name, amount, category?, tags? }
+ * Adds a transaction by hand. A positive amount is money out. Without a
+ * category, the workspace's rules choose one.
+ */
+transactionsRouter.post("/", async (req, res) => {
+  const parsed = newTransactionSchema.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter a date, a description and an amount other than zero." });
+    return;
+  }
+  const { accountId, date, name, amount, category, tags } = parsed.data;
+  const account = await prisma.account.findFirst({
+    where: { id: accountId, type: { not: "asset" }, item: { workspaceId: req.workspaceId } },
+  });
+  if (!account) {
+    res.status(404).json({ error: "Account not found." });
+    return;
+  }
+  const rules = category ? [] : await prisma.categoryRule.findMany({ where: { workspaceId: req.workspaceId } });
+  const transaction = await addTransaction({
+    accountId,
+    date,
+    name,
+    amount,
+    userCategory: category ?? ruleMatcher(rules)(name),
+    tags: await normalizeTags(req.workspaceId, tags ?? []),
+  });
+  audit(res, `Added ${label(transaction)} to ${account.nickname ?? account.name}`, transaction.id);
+  res.status(201).json({ transaction });
+});
+
+/** GET /api/transactions/tags — every tag, with how many transactions have it. */
+transactionsRouter.get("/tags", async (req, res) => {
+  res.json({ tags: await allTags(req.workspaceId) });
+});
+
+/**
+ * POST /api/transactions/tags/rename
+ * Body: { from: string, to: string | null }
+ * Renames a tag on every transaction, or removes it if `to` is null.
+ */
+transactionsRouter.post("/tags/rename", async (req, res) => {
+  const parsed = z.object({ from: z.string().min(1), to: tagsInput.element.nullable() }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter a tag of up to 40 characters." });
+    return;
+  }
+  const { from, to } = parsed.data;
+  const count = await renameTag(req.workspaceId, from, to);
+  audit(res, to ? `Renamed the tag "${from}" to "${to}" on ${count} transactions` : `Removed the tag "${from}" from ${count} transactions`);
+  res.json({ count });
+});
+
+const REFUSALS = {
+  missing: [404, "Transaction not found."],
+  linked: [400, "This transaction comes from your bank, so its details can't be changed here."],
+  reconciled: [409, "This transaction is on a reconciled statement. Undo that reconciliation first."],
+  split: [409, "Remove the split before changing the amount."],
+} as const;
+
+/**
+ * PATCH /api/transactions/:id
+ * Body: any of { date, name, amount, category }
+ * Changes a transaction that was typed in or imported from a file.
+ */
+transactionsRouter.patch("/:id", async (req, res) => {
+  const parsed = newTransactionSchema.pick({ date: true, name: true, amount: true, category: true }).partial().safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Enter a date, a description and an amount other than zero." });
+    return;
+  }
+  const txn = await findOwn(req);
+  const { category, ...rest } = parsed.data;
+  const outcome = txn
+    ? await changeTransaction(txn.id, txn.accountId, { ...rest, ...(category !== undefined ? { userCategory: category } : {}) })
+    : "missing";
+  if (outcome !== "ok") {
+    const [status, error] = REFUSALS[outcome];
+    res.status(status).json({ error });
+    return;
+  }
+  const updated = await prisma.transaction.findUniqueOrThrow({ where: { id: txn!.id } });
+  audit(res, `Changed ${label(txn!)} to ${label(updated)}`);
+  res.json({ transaction: updated });
+});
+
+/** DELETE /api/transactions/:id — one that was typed in or imported from a file. */
+transactionsRouter.delete("/:id", async (req, res) => {
+  const txn = await findOwn(req);
+  const outcome = txn ? await changeTransaction(txn.id, txn.accountId, null) : "missing";
+  if (outcome !== "ok") {
+    const [status, error] = REFUSALS[outcome];
+    res.status(status).json({ error });
+    return;
+  }
+  audit(res, `Deleted ${label(txn!)}`);
+  res.status(204).send();
+});
+
+/**
+ * PATCH /api/transactions/:id/tags
+ * Body: { tags: string[] } — replaces the transaction's tags.
+ */
+transactionsRouter.patch("/:id/tags", async (req, res) => {
+  const parsed = z.object({ tags: tagsInput }).safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: "Use up to 20 tags of up to 40 characters." });
+    return;
+  }
+  const txn = await findOwn(req);
+  if (!txn) {
+    res.status(404).json({ error: "Transaction not found." });
+    return;
+  }
+  const tags = await normalizeTags(req.workspaceId, parsed.data.tags);
+  const updated = await prisma.transaction.update({ where: { id: txn.id }, data: { tags } });
+  audit(res, `Tags of ${label(txn)}: ${tags.join(", ") || "none"}`);
+  res.json({ transaction: updated });
 });
 
 /**

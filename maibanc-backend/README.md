@@ -44,6 +44,10 @@ All financial data belongs to a workspace. Everyone has a Personal one and can a
 
 Amounts are exact decimals in the database and numbers in the app. Use `src/services/money.ts` to add and round them.
 
+## Dates
+
+Days are stored as midnight UTC. Requests that depend on the current day take `?today=YYYY-MM-DD`, the day where the user is. Use `src/services/dates.ts`.
+
 ## API endpoints
 
 | Method | Path | Description |
@@ -63,13 +67,30 @@ Amounts are exact decimals in the database and numbers in the app. Use `src/serv
 | GET | /api/workspace/audit-log | Who changed what, and when (owners) |
 | POST | /api/invitations/lookup, /api/invitations/accept | For the person invited |
 | GET | /api/accounts | All accounts + net worth |
-| GET | /api/transactions | List transactions (filter: category, from, to, limit, cursor) |
+| POST | /api/accounts | Add an account kept by hand: cash, a card, a loan, an asset |
+| PATCH, DELETE | /api/accounts/:id | Correct the balance of one kept by hand, or delete it (owners) |
+| GET | /api/transactions | List transactions (filter: category, tag, from, to, search, limit, cursor) |
+| POST | /api/transactions | Add a transaction by hand |
+| PATCH, DELETE | /api/transactions/:id | Change or delete one typed in or imported from a file |
+| PATCH | /api/transactions/:id/tags | Set a transaction's tags |
+| GET | /api/transactions/tags | All tags |
+| POST | /api/transactions/tags/rename | Rename, merge or remove a tag everywhere |
 | GET | /api/transactions/categories | All distinct categories |
 | GET | /api/transactions/monthly-summary | Month-over-month spending by category |
 | POST | /api/transactions/sync | Manually re-sync all connected items |
-| GET | /api/budgets | List budgets |
-| POST | /api/budgets | Create/update a budget |
+| GET | /api/budgets | List budgets, with what was spent and carried over |
+| POST | /api/budgets | Create/update a budget, rolling over or not |
 | DELETE | /api/budgets/:id | Delete a budget |
+| GET, POST | /api/bills | List bills and suggestions, add a bill |
+| PATCH, DELETE | /api/bills/:id | Change or delete a bill |
+| POST | /api/bills/:id/pay, /skip, /undo | Record a due date as paid or skipped, or take that back |
+| GET, POST | /api/reconciliations | List statements, start one |
+| GET, DELETE | /api/reconciliations/:id | One statement and its candidates, cancel or undo it |
+| PUT | /api/reconciliations/:id/transactions | Set which transactions are ticked |
+| POST | /api/reconciliations/:id/complete | Finish, once the difference is $0.00 |
+| GET | /api/debts | Cards and loans, with snowball and avalanche plans (`?extra=`) |
+| PUT, DELETE | /api/debts/:id | Set or forget a debt's rate and payment |
+| GET | /api/debts/:id/schedule | Loan schedule and what is left (`?extra=`) |
 | GET | /api/forecast | All forecast data in one response |
 
 ## Testing with Plaid sandbox
@@ -102,11 +123,17 @@ src/
     transactions.ts         List, filter, monthly summary, manual sync
     accounts.ts             Account list + net worth
     budgets.ts              CRUD budgets
+    bills.ts                Bills, payments and reminders
+    reconciliations.ts      Checking accounts against statements
+    debts.ts                Loan terms, schedules and payoff plans
     forecast.ts             Combined forecast endpoint
   services/
     plaidClient.ts          Configured Plaid SDK instance
     encryption.ts           AES-256-GCM encrypt/decrypt for access tokens
     transactionSync.ts      Cursor-based incremental transaction sync
+    budgets.ts              Rollover and spending this month
+    debts.ts                Amortization, snowball and avalanche
+    manualTransactions.ts   Changing transactions and balances kept by hand
     forecastService.ts      Category trends, recurring detection, budget pacing, projections
 prisma/
   schema.prisma             All models

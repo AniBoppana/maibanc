@@ -9,7 +9,7 @@ import {
   getBudgetPacing,
   getBalanceProjection,
 } from "../services/forecastService";
-import { round2, sumMoney } from "../services/money";
+import { netWorthOf } from "../services/accounts";
 
 export const insightsRouter = Router();
 
@@ -78,15 +78,8 @@ insightsRouter.post("/chat", async (req, res) => {
       getBalanceProjection(workspaceId),
     ]);
 
-  const total = (types: string[]) =>
-    sumMoney(accounts.filter((a) => types.includes(a.type)).map((a) => a.currentBalance));
-  const totalAssets = total(["depository", "investment"]);
-  const totalLiabilities = total(["credit", "loan"]);
-
   const context = {
-    netWorth: round2(totalAssets - totalLiabilities),
-    totalAssets,
-    totalLiabilities,
+    ...netWorthOf(accounts),
     accounts: accounts.map((a: any) => ({
       name: a.name,
       type: a.type,

@@ -41,7 +41,21 @@ function createClient() {
         targetAmount: { needs: { targetAmount: true }, compute: (r) => num(r.targetAmount) },
         currentAmount: { needs: { currentAmount: true }, compute: (r) => num(r.currentAmount) },
       },
-      budget: { amount: { needs: { amount: true }, compute: (r) => num(r.amount) } },
+      budget: {
+        amount: { needs: { amount: true }, compute: (r) => num(r.amount) },
+        carryIn: { needs: { carryIn: true }, compute: (r) => num(r.carryIn) },
+      },
+      bill: { amount: { needs: { amount: true }, compute: (r) => num(r.amount) } },
+      billPayment: { amount: { needs: { amount: true }, compute: (r) => num(r.amount) } },
+      reconciliation: {
+        openingBalance: { needs: { openingBalance: true }, compute: (r) => num(r.openingBalance) },
+        closingBalance: { needs: { closingBalance: true }, compute: (r) => num(r.closingBalance) },
+      },
+      debtTerms: {
+        annualRate: { needs: { annualRate: true }, compute: (r) => num(r.annualRate) },
+        minimumPayment: { needs: { minimumPayment: true }, compute: (r) => num(r.minimumPayment) },
+        originalAmount: { needs: { originalAmount: true }, compute: (r) => num(r.originalAmount) },
+      },
     },
   });
 }

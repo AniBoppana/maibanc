@@ -48,7 +48,17 @@ const ROUTES: Record<string, Case> = {
   "POST /api/transactions/:id/split": { path: (i) => `/api/transactions/${i.transaction}/split`, body: () => ({ splits: [{ category: "A", amount: 10 }, { category: "B", amount: 2.5 }] }) },
   "DELETE /api/transactions/:id/split": { path: (i) => `/api/transactions/${i.transaction}/split`, status: 204 },
 
+  "POST /api/transactions": { body: (i) => ({ accountId: i.cash, date: day, name: "Lunch", amount: 9 }), status: 201 },
+  "GET /api/transactions/tags": {},
+  "POST /api/transactions/tags/rename": { body: () => ({ from: "secret tag", to: "renamed" }) },
+  "PATCH /api/transactions/:id": { path: (i) => `/api/transactions/${i.cashTransaction}`, body: () => ({ amount: 3 }) },
+  "DELETE /api/transactions/:id": { path: (i) => `/api/transactions/${i.cashTransaction}`, status: 204 },
+  "PATCH /api/transactions/:id/tags": { path: (i) => `/api/transactions/${i.transaction}/tags`, body: () => ({ tags: ["trip"] }) },
+
   "GET /api/accounts": {},
+  "POST /api/accounts": { body: () => ({ name: "Wallet", type: "depository", currentBalance: 20 }), status: 201 },
+  "PATCH /api/accounts/:id": { path: (i) => `/api/accounts/${i.cash}`, body: () => ({ currentBalance: 5 }) },
+  "DELETE /api/accounts/:id": { path: (i) => `/api/accounts/${i.cash}`, ownerOnly: true, status: 204 },
   "PATCH /api/accounts/:id/business": { path: (i) => `/api/accounts/${i.account}/business`, body: () => ({ isBusiness: true }) },
   "PATCH /api/accounts/:id/nickname": { path: (i) => `/api/accounts/${i.account}/nickname`, body: () => ({ nickname: "Nick" }) },
 
@@ -85,6 +95,26 @@ const ROUTES: Record<string, Case> = {
 
   "POST /api/imports/preview": { body: csv, unlogged: true },
   "POST /api/imports/commit": { body: (i) => ({ accountId: i.account, transactions: [{ date: day, name: "Imported", amount: 1 }] }), status: 201 },
+
+  "GET /api/reconciliations": {},
+  "POST /api/reconciliations": { body: (i) => ({ accountId: i.account, statementDate: day, openingBalance: 0, closingBalance: 0 }), status: 201 },
+  "GET /api/reconciliations/:id": { path: (i) => `/api/reconciliations/${i.reconciliation}` },
+  "PUT /api/reconciliations/:id/transactions": { path: (i) => `/api/reconciliations/${i.reconciliation}/transactions`, body: (i) => ({ transactionIds: [i.cashTransaction] }), unlogged: true },
+  "POST /api/reconciliations/:id/complete": { path: (i) => `/api/reconciliations/${i.reconciliation}/complete`, status: 204 },
+  "DELETE /api/reconciliations/:id": { path: (i) => `/api/reconciliations/${i.reconciliation}`, status: 204 },
+
+  "GET /api/bills": {},
+  "POST /api/bills": { body: (i) => ({ name: "Water", amount: 30, frequency: "monthly", nextDue: day, accountId: i.account }), status: 201 },
+  "PATCH /api/bills/:id": { path: (i) => `/api/bills/${i.bill}`, body: () => ({ amount: 31 }) , status: 204 },
+  "DELETE /api/bills/:id": { path: (i) => `/api/bills/${i.bill}`, status: 204 },
+  "POST /api/bills/:id/pay": { path: (i) => `/api/bills/${i.bill}/pay`, body: () => ({ dueDate: day }) },
+  "POST /api/bills/:id/skip": { path: (i) => `/api/bills/${i.bill}/skip`, body: () => ({ dueDate: day }) },
+  "POST /api/bills/:id/undo": { path: (i) => `/api/bills/${i.bill}/undo` },
+
+  "GET /api/debts": {},
+  "PUT /api/debts/:id": { path: (i) => `/api/debts/${i.card}`, body: () => ({ annualRate: 20, minimumPayment: 25 }) },
+  "DELETE /api/debts/:id": { path: (i) => `/api/debts/${i.card}`, status: 204 },
+  "GET /api/debts/:id/schedule": { path: (i) => `/api/debts/${i.card}/schedule` },
 };
 // These work for anyone signed in, so they are tested one by one below.
 const PERSONAL = ["GET /api/workspaces", "POST /api/workspaces", "POST /api/invitations/lookup", "POST /api/invitations/accept"];
@@ -140,9 +170,29 @@ async function seed() {
   const invitation = await prisma.invitation.create({
     data: { ...scoped, email: "secret@example.com", role: "viewer", tokenHash: `hash${n}`, expiresAt: new Date(Date.now() + 1e9) },
   });
+  const manual = await prisma.plaidItem.create({
+    data: { ...scoped, plaidItemId: `manual-${workspace}`, accessToken: encrypt("t"), institutionName: "secret manual", status: "manual" },
+  });
+  const cash = await prisma.account.create({
+    data: { itemId: manual.id, plaidAccountId: `manual-${n}`, name: "secret cash", type: "depository", currentBalance: 10 },
+  });
+  const cashTransaction = await prisma.transaction.create({
+    data: { accountId: cash.id, plaidTransactionId: `manual-entry-${n}`, amount: 2, date: new Date(day), name: "secret snack", tags: ["secret tag"] },
+  });
+  const reconciliation = await prisma.reconciliation.create({
+    data: { accountId: cash.id, statementDate: new Date(day), openingBalance: 10, closingBalance: 10 },
+  });
+  const bill = await prisma.bill.create({
+    data: {
+      ...scoped, name: "secret bill", amount: 5, frequency: "monthly", firstDue: new Date(day), nextDue: new Date(day),
+      payments: { create: { dueDate: new Date("2020-01-01"), amount: 5 } },
+    },
+  });
+  await prisma.debtTerms.create({ data: { accountId: card.id, annualRate: 10, minimumPayment: 20 } });
   return {
     people, workspace, outsiderWorkspace, member: memberIds.bookkeeper, item: item.id, account: account.id, card: card.id,
     transaction: transaction.id, budget: budget.id, rule: rule.id, goal: goal.id, group: group.id, invitation: invitation.id,
+    cash: cash.id, cashTransaction: cashTransaction.id, reconciliation: reconciliation.id, bill: bill.id,
   };
 }
 
@@ -240,8 +290,9 @@ test("a customer cannot read or change another customer's data on any route", { 
       await Promise.all([
         prisma.workspace.findUnique({ where: { id: fresh.workspace } }),
         prisma.membership.findMany({ where }), prisma.invitation.findMany({ where }), prisma.auditEntry.findMany({ where }),
-        prisma.plaidItem.findMany({ where, include: { accounts: { include: { transactions: { include: { splits: true } }, holdings: true } } } }),
+        prisma.plaidItem.findMany({ where, include: { accounts: { include: { transactions: { include: { splits: true } }, holdings: true, reconciliations: true, debtTerms: true } } } }),
         prisma.budget.findMany({ where }), prisma.categoryRule.findMany({ where }), prisma.savingsGoal.findMany({ where }), prisma.groupedCategory.findMany({ where }),
+        prisma.bill.findMany({ where, include: { payments: true } }),
       ])
     );
   };
@@ -314,7 +365,7 @@ test("invitations work once, only for the address they were sent to", { skip }, 
   const both = await Promise.all([1, 2].map(() => app.call("POST", "/api/invitations/accept", { token }, guest)));
   assert.equal(both.filter((r) => r.status === 200).length, 1);
   assert.equal(await prisma.membership.count({ where: { workspaceId: ids.workspace } }), 4);
-  assert.equal((await app.call("GET", "/api/accounts", undefined, guest, ids.workspace)).body.accounts.length, 2);
+  assert.equal((await app.call("GET", "/api/accounts", undefined, guest, ids.workspace)).body.accounts.length, 3);
   assert.equal((await app.call("POST", "/api/invitations/accept", { token }, guest)).status, 404);
 
   // Withdrawn, replaced and expired ones don't.

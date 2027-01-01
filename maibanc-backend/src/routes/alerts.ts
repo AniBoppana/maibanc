@@ -1,6 +1,8 @@
 import { Router } from "express";
 import { prisma } from "../db/client";
+import { addDays, dayString, today } from "../services/dates";
 import { getBudgetPacing } from "../services/forecastService";
+import { billStatus } from "../services/bills";
 import { getEffectiveCategoryAmounts } from "../services/effectiveCategories";
 
 export const alertsRouter = Router();
@@ -20,13 +22,31 @@ function readableCategory(category: string): string {
 /**
  * GET /api/alerts
  * Computes alerts on the fly from live data rather than storing them —
- * low balances, budgets tracking over, and single transactions that are
+ * bills due, low balances, budgets tracking over, and single transactions that are
  * unusually large for their category. In-app only: no email/push, so this
  * is cheap to recompute per request instead of needing a schedule + queue.
  */
 alertsRouter.get("/", async (req, res) => {
   const { workspaceId } = req;
   const alerts: { id: string; severity: "warning" | "critical"; message: string }[] = [];
+
+  const day = today(req);
+  const bills = await prisma.bill.findMany({ where: { workspaceId, nextDue: { lte: addDays(day, 60) } }, orderBy: { nextDue: "asc" } });
+  for (const b of bills) {
+    const status = billStatus(b, day);
+    if (status !== "overdue" && status !== "due") continue;
+    const due = dayString(b.nextDue!);
+    const when = b.nextDue!.toLocaleDateString("en-US", { month: "long", day: "numeric", timeZone: "UTC" });
+    alerts.push({
+      // The due date is part of the id, so dismissing one reminder doesn't silence the next.
+      id: `bill-${b.id}-${due}-${status}`,
+      severity: status === "overdue" ? "critical" : "warning",
+      message:
+        status === "overdue"
+          ? `${b.name} of $${b.amount.toFixed(2)} was due on ${when}.`
+          : `${b.name} of $${b.amount.toFixed(2)} is due ${due === dayString(day) ? "today" : `on ${when}`}.`,
+    });
+  }
 
   const accounts = await prisma.account.findMany({
     where: { item: { workspaceId }, type: "depository" },
@@ -52,7 +72,7 @@ alertsRouter.get("/", async (req, res) => {
       alerts.push({
         id: `budget-${p.category}`,
         severity: p.projectedPctOfBudget >= 125 ? "critical" : "warning",
-        message: `${readableCategory(p.category)} is projected to hit $${p.projectedMonthEnd.toFixed(2)} this month, over your $${p.budget.toFixed(2)} budget.`,
+        message: `${readableCategory(p.category)} is projected to hit $${p.projectedMonthEnd.toFixed(2)} this month, over ${p.available === p.budget ? `your $${p.budget.toFixed(2)} budget` : `the $${Math.max(0, p.available).toFixed(2)} available after rollover`}.`,
       });
     }
   }

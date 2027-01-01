@@ -21,6 +21,9 @@ import { savingsGoalsRouter } from "./routes/savingsGoals";
 import { alertsRouter } from "./routes/alerts";
 import { groupsRouter } from "./routes/groups";
 import { reportsRouter } from "./routes/reports";
+import { billsRouter } from "./routes/bills";
+import { debtsRouter } from "./routes/debts";
+import { reconciliationsRouter } from "./routes/reconciliations";
 import { COMMIT_PATH, importsRouter } from "./routes/imports";
 import { auditChanges } from "./middleware/audit";
 import { requireAuth, requireWorkspace } from "./middleware/auth";
@@ -93,6 +96,9 @@ export const workspaceRoutes: [string, Router][] = [
   ["/api/groups", groupsRouter],
   ["/api/reports", reportsRouter],
   ["/api/imports", importsRouter],
+  ["/api/reconciliations", reconciliationsRouter],
+  ["/api/bills", billsRouter],
+  ["/api/debts", debtsRouter],
 ];
 for (const [path, router] of workspaceRoutes) app.use(path, router);
 

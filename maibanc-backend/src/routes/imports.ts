@@ -4,8 +4,9 @@ import multer from "multer";
 import { z } from "zod";
 import { prisma } from "../db/client";
 import { audit } from "../middleware/audit";
+import { moneyInput } from "../services/money";
 import { ruleMatcher } from "../services/categoryRules";
-import { encrypt } from "../services/encryption";
+import { ensureManualItem } from "../services/accounts";
 import {
   applyMapping,
   detectFormat,
@@ -111,31 +112,13 @@ const commitSchema = z.object({
       z.object({
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(d))),
         name: z.string(),
-        amount: z.number().finite(),
+        amount: moneyInput,
         externalId: z.string().optional(),
       })
     )
     .optional(),
   applyTaxCategory: z.string().nullable().optional(),
 });
-
-/** Every manually-imported account hangs off one placeholder "item" per workspace. */
-async function ensureManualItem(workspaceId: string) {
-  const existing = await prisma.plaidItem.findFirst({ where: { workspaceId, status: "manual" } });
-  if (existing) return existing;
-  return prisma.plaidItem.create({
-    data: {
-      workspaceId,
-      plaidItemId: `manual-${workspaceId}`,
-      accessToken: encrypt("manual-import-placeholder"),
-      institutionName: "Manually Imported",
-      // Deliberately not "active": excludes this item from every Plaid sync
-      // loop (transactions, investments), which all filter on status ===
-      // "active" — there's no real access token here to sync with.
-      status: "manual",
-    },
-  });
-}
 
 // server.ts leaves this path to its own parser: a year of statement rows is far
 // over the 100 KB default, and only signed-in users should get the larger limit.

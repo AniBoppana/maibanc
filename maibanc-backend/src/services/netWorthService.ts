@@ -1,9 +1,8 @@
 import { prisma } from "../db/client";
+import { ASSET_TYPES, LIABILITY_TYPES } from "./accounts";
 import { addMoney, round2 } from "./money";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const ASSET_TYPES = ["depository", "investment"];
-const LIABILITY_TYPES = ["credit", "loan"];
 
 function dateKey(d: Date): string {
   return d.toISOString().slice(0, 10);

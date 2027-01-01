@@ -1,4 +1,5 @@
 import { prisma } from "../db/client";
+import { budgetsWithStatus } from "./budgets";
 import { getEffectiveCategoryAmounts } from "./effectiveCategories";
 import { loadLedger, totals as ledgerTotals } from "./ledger";
 import { addMoney, round2, sumMoney } from "./money";
@@ -81,37 +82,25 @@ export async function detectRecurring(workspaceId: string, months = 4) {
 }
 
 /**
- * Compares month-to-date spend against each budget and projects
- * where you'll land by month-end at the current daily pace.
+ * Compares month-to-date spend against each budget, including what rolled over
+ * into it, and projects where you'll land by month-end at the current daily pace.
  */
-export async function getBudgetPacing(workspaceId: string) {
-  const now = new Date();
-  const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
-  const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
-  const dayOfMonth = now.getDate();
+export async function getBudgetPacing(workspaceId: string, today = new Date()) {
+  const daysInMonth = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() + 1, 0)).getUTCDate();
 
-  const [budgets, amounts] = await Promise.all([
-    prisma.budget.findMany({ where: { workspaceId } }),
-    getEffectiveCategoryAmounts(workspaceId, { gte: startOfMonth }),
-  ]);
-
-  const spentByCategory = new Map<string, number>();
-  for (const a of amounts) {
-    spentByCategory.set(a.category, addMoney(spentByCategory.get(a.category) ?? 0, a.amount));
-  }
-
-  return budgets.map((budget: { category: string; amount: number }) => {
-    const spentSoFar = spentByCategory.get(budget.category) ?? 0;
-    const projected = round2((spentSoFar / dayOfMonth) * daysInMonth);
-    const pctOfBudget = budget.amount > 0 ? Math.round((projected / budget.amount) * 100) : 0;
+  return (await budgetsWithStatus(workspaceId, today)).map((budget) => {
+    const projected = round2((budget.spentSoFar / today.getUTCDate()) * daysInMonth);
+    // Overspending carried in can leave nothing at all to spend.
+    const pctOfBudget = budget.available > 0 ? Math.round((projected / budget.available) * 100) : projected > 0 ? 999 : 0;
 
     return {
       category: budget.category,
       budget: budget.amount,
-      spentSoFar: round2(spentSoFar),
+      available: budget.available,
+      spentSoFar: budget.spentSoFar,
       projectedMonthEnd: projected,
       projectedPctOfBudget: pctOfBudget,
-      onTrack: projected <= budget.amount,
+      onTrack: projected <= Math.max(0, budget.available),
     };
   });
 }
