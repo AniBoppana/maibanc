@@ -4,7 +4,8 @@ import { decrypt } from "../services/encryption";
 import { plaidClient } from "../services/plaidClient";
 
 /** Run once after the API's address changes: linked banks keep the webhook URL they were created with. */
-async function main() {
+export async function updateWebhooks(): Promise<number> {
+  let failures = 0;
   const webhook = process.env.PLAID_WEBHOOK_URL;
   if (!webhook) throw new Error("PLAID_WEBHOOK_URL is not set.");
   const items = await prisma.plaidItem.findMany({ where: { status: { notIn: ["manual", "disconnected"] } } });
@@ -13,15 +14,19 @@ async function main() {
       await plaidClient.itemWebhookUpdate({ access_token: decrypt(item.accessToken), webhook });
       console.log(`Updated item ${item.id}`);
     } catch (err: any) {
-      process.exitCode = 1;
+      failures++;
       console.error(`Item ${item.id} failed:`, err?.response?.data ?? err);
     }
   }
+  return failures;
 }
 
-main()
-  .catch((err) => {
-    console.error(err);
-    process.exitCode = 1;
-  })
-  .finally(() => prisma.$disconnect());
+if (require.main === module) {
+  updateWebhooks()
+    .then((failures) => (process.exitCode = failures > 0 ? 1 : 0))
+    .catch((err) => {
+      console.error(err);
+      process.exitCode = 1;
+    })
+    .finally(() => prisma.$disconnect());
+}

@@ -13,6 +13,11 @@ const TAX_CATEGORIES = [
   { value: 'MILEAGE_TRAVEL', label: 'Mileage/Travel' },
 ];
 
+// The server accepts 6 MB per request: files grow by a third on the way there, and quotes in JSON count twice.
+const MAX_FILE_BYTES = 4 * 1024 * 1024;
+const MAX_COMMIT_BYTES = 5.5 * 1024 * 1024;
+const TOO_LARGE = 'That file is too large. Try exporting a shorter date range.';
+
 function money(n) {
   const v = Number(n) || 0;
   const abs = Math.abs(v);
@@ -111,7 +116,9 @@ export default function ImportPanel({ accounts }) {
           ? { rows: preview.rows, mapping: activeMapping, flipSign: amountMode === 'single' ? flipSign : false }
           : { transactions: preview.transactions }),
       };
-      return (await api.post('/api/imports/commit', body)).data;
+      const json = JSON.stringify(body);
+      if (new Blob([JSON.stringify(json)]).size > MAX_COMMIT_BYTES) throw new Error(TOO_LARGE);
+      return (await api.post('/api/imports/commit', json)).data;
     },
     onSuccess: (data) => {
       setResult(data);
@@ -127,14 +134,16 @@ export default function ImportPanel({ accounts }) {
       queryClient.invalidateQueries({ queryKey: ['plaidItems'] });
       queryClient.invalidateQueries({ queryKey: ['forecast'] });
     },
-    onError: (err) => setError(describeError(err, 'Import failed.')),
+    onError: (err) => setError(err.message === TOO_LARGE ? TOO_LARGE : describeError(err, 'Import failed.')),
   });
 
   const handleFile = (e) => {
     const file = e.target.files?.[0];
     // Without this, picking the same file again after an error fires no change event.
     e.target.value = '';
-    if (file) {
+    if (file?.size > MAX_FILE_BYTES) {
+      setError(TOO_LARGE);
+    } else if (file) {
       setError(null);
       uploadMutation.mutate(file);
     }

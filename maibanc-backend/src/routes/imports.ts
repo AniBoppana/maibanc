@@ -22,7 +22,8 @@ export const importsRouter = Router();
 
 const NO_TRANSACTIONS = "No transactions were found in this file. Check that the export covers the right dates.";
 
-const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 15 * 1024 * 1024 } });
+// AWS Lambda accepts 6 MB per request, and file uploads grow by a third on the way in.
+const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 * 1024 * 1024 } });
 
 /**
  * POST /api/imports/preview
@@ -139,7 +140,7 @@ async function ensureManualItem(userId: string) {
 // over the 100 KB default, and only signed-in users should get the larger limit.
 export const COMMIT_PATH = "/api/imports/commit";
 
-importsRouter.post("/commit", requireAuth, json({ limit: "25mb" }), async (req, res) => {
+importsRouter.post("/commit", requireAuth, json({ limit: "6mb" }), async (req, res) => {
   const parsed = commitSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
