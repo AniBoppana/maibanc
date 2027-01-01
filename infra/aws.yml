@@ -16,7 +16,10 @@ Parameters:
     Description: Turn on once the database is migrated and the API is live.
   AccountBudgetUsd: { Type: Number, Default: 20, Description: Email when this AWS account is heading past this in a month. }
   ShutoffUsd: { Type: Number, Default: 1, Description: Turn the site off when costs other than the database pass this in a month. }
-  GitHubRepo: { Type: String, Default: AniBoppana/maibanc }
+  GitHubRepo:
+    Type: String
+    Default: AniBoppana@64718589/maibanc@1343392285
+    Description: How GitHub names the repository to AWS. See sub_claim_prefix in `gh api repos/OWNER/REPO/actions/oidc/customization/sub`.
   PlaidEnv: { Type: String, Default: production }
   PlaidRedirectUri: { Type: String, Default: "" }
 
