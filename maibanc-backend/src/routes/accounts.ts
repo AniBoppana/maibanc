@@ -1,18 +1,18 @@
 import { Router } from "express";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
+import { audit } from "../middleware/audit";
 import { round2, sumMoney } from "../services/money";
 
 export const accountsRouter = Router();
 
 /**
  * GET /api/accounts
- * Returns all accounts for the signed-in user with current balances.
+ * Returns all accounts in the workspace with current balances.
  * Also returns a computed net worth (assets minus liabilities).
  */
-accountsRouter.get("/", requireAuth, async (req, res) => {
+accountsRouter.get("/", async (req, res) => {
   const accounts = await prisma.account.findMany({
-    where: { item: { userId: req.userId! } },
+    where: { item: { workspaceId: req.workspaceId } },
     include: {
       item: { select: { institutionName: true, status: true } },
     },
@@ -37,18 +37,21 @@ accountsRouter.get("/", requireAuth, async (req, res) => {
  * Body: { isBusiness: boolean }
  * Flags an account as business (vs. personal) for the Business P&L page.
  */
-accountsRouter.patch("/:id/business", requireAuth, async (req, res) => {
+accountsRouter.patch("/:id/business", async (req, res) => {
   const { isBusiness } = req.body as { isBusiness?: boolean };
   if (typeof isBusiness !== "boolean") {
     res.status(400).json({ error: "isBusiness must be a boolean." });
     return;
   }
+  if (req.isBusinessWorkspace && !isBusiness) {
+    res.status(400).json({ error: "Every account in a business workspace is a business account." });
+    return;
+  }
 
-  const account = await prisma.account.findUnique({
-    where: { id: req.params.id },
-    include: { item: true },
+  const account = await prisma.account.findFirst({
+    where: { id: req.params.id, item: { workspaceId: req.workspaceId } },
   });
-  if (!account || account.item.userId !== req.userId) {
+  if (!account) {
     res.status(404).json({ error: "Account not found." });
     return;
   }
@@ -57,6 +60,7 @@ accountsRouter.patch("/:id/business", requireAuth, async (req, res) => {
     where: { id: req.params.id },
     data: { isBusiness },
   });
+  audit(res, `Marked ${account.nickname ?? account.name} as ${isBusiness ? "business" : "personal"}`);
   res.json({ account: updated });
 });
 
@@ -66,7 +70,7 @@ accountsRouter.patch("/:id/business", requireAuth, async (req, res) => {
  * Sets (or clears, with null) a display nickname for an account — purely
  * cosmetic, never sent to Plaid, never affects sync.
  */
-accountsRouter.patch("/:id/nickname", requireAuth, async (req, res) => {
+accountsRouter.patch("/:id/nickname", async (req, res) => {
   const { nickname } = req.body as { nickname?: string | null };
   if (nickname !== null && typeof nickname !== "string") {
     res.status(400).json({ error: "nickname must be a string or null." });
@@ -74,11 +78,10 @@ accountsRouter.patch("/:id/nickname", requireAuth, async (req, res) => {
   }
   const trimmed = nickname?.trim() || null;
 
-  const account = await prisma.account.findUnique({
-    where: { id: req.params.id },
-    include: { item: true },
+  const account = await prisma.account.findFirst({
+    where: { id: req.params.id, item: { workspaceId: req.workspaceId } },
   });
-  if (!account || account.item.userId !== req.userId) {
+  if (!account) {
     res.status(404).json({ error: "Account not found." });
     return;
   }
@@ -87,5 +90,6 @@ accountsRouter.patch("/:id/nickname", requireAuth, async (req, res) => {
     where: { id: req.params.id },
     data: { nickname: trimmed },
   });
+  audit(res, trimmed ? `Renamed ${account.nickname ?? account.name} to ${trimmed}` : `Cleared the nickname of ${account.name}`);
   res.json({ account: updated });
 });

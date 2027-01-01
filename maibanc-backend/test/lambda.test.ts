@@ -1,24 +1,9 @@
 import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
+import { newDatabase, skip, url } from "./helpers";
 
 // The Lambda entry point and the backup, against a disposable Postgres (`npm run test:db`).
-const url = process.env.TEST_DATABASE_URL;
-const skip = !url && "TEST_DATABASE_URL is not set";
-if (url) {
-  assert.ok(["localhost", "127.0.0.1"].includes(new URL(url).hostname), "tests only run against a local database");
-  Object.assign(process.env, {
-    NODE_ENV: "development",
-    ALLOWED_ORIGINS: "https://web.example",
-    CLERK_SECRET_KEY: "sk_test_dummy",
-    CLERK_PUBLISHABLE_KEY: `pk_test_${Buffer.from("example.clerk.accounts.dev$").toString("base64")}`,
-    PLAID_CLIENT_ID: "x",
-    PLAID_SECRET: "x",
-    PLAID_ENV: "sandbox",
-    ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
-  });
-}
-const NAMES = ["lambda_source", "lambda_target"];
-const dbUrl = (name: string) => Object.assign(new URL(url!), { pathname: `/${name}` }).toString();
+process.env.ALLOWED_ORIGINS = "https://web.example";
 
 let api: (event: any) => Promise<any>;
 let PrismaClient: typeof import("@prisma/client").PrismaClient;
@@ -37,19 +22,14 @@ const event = (method: string, path: string, { query = "", headers = {}, body, b
 
 before(async () => {
   if (!url) return;
-  const { execFileSync } = await import("node:child_process");
   ({ PrismaClient } = await import("@prisma/client"));
-  const admin = new PrismaClient({ datasourceUrl: url });
-  for (const name of NAMES) {
-    await admin.$executeRawUnsafe(`DROP DATABASE IF EXISTS ${name}`);
-    await admin.$executeRawUnsafe(`CREATE DATABASE ${name}`);
-    execFileSync("npx", ["prisma", "migrate", "deploy"], { env: { ...process.env, DATABASE_URL: dbUrl(name) }, stdio: "ignore" });
-  }
-  await admin.$disconnect();
-  process.env.DATABASE_URL = dbUrl(NAMES[0]);
-  source = new PrismaClient({ datasourceUrl: dbUrl(NAMES[0]) });
-  target = new PrismaClient({ datasourceUrl: dbUrl(NAMES[1]) });
-  await source.user.create({ data: { id: "user_l" } });
+  const [from, to] = [await newDatabase("lambda_source"), await newDatabase("lambda_target")];
+  process.env.DATABASE_URL = from;
+  source = new PrismaClient({ datasourceUrl: from });
+  target = new PrismaClient({ datasourceUrl: to });
+  await source.user.create({
+    data: { id: "u1", clerkId: "user_l", personalWorkspace: { create: { name: "Personal", members: { create: { role: "owner", userId: "u1" } } } } },
+  });
   ({ api } = await import("../src/lambda"));
 });
 after(async () => {
@@ -109,7 +89,7 @@ test("backup restores every row exactly, and never over existing data", { skip }
   const { file, rows } = await createBackup(source);
   assert.ok(rows > 3000);
   assert.equal(await restoreBackup(target, file), rows);
-  for (const table of ["user", "plaidItem", "account", "transaction", "balanceSnapshot"] as const) {
+  for (const table of ["user", "workspace", "membership", "auditEntry", "plaidItem", "account", "transaction", "balanceSnapshot"] as const) {
     const all = (db: any) => db[table].findMany({ orderBy: { id: "asc" } });
     assert.deepEqual(await all(target), await all(source), table);
   }

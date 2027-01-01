@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
 import { decrypt } from "../services/encryption";
 import { syncInvestmentsForItem } from "../services/investmentsSync";
 import { addMoney, round2, sumMoney } from "../services/money";
@@ -36,9 +35,9 @@ function allocationGroupFor(securityType: string | null): string {
  * by account plus an asset-allocation breakdown. Items linked before the
  * Investments product was added simply return no holdings for this user.
  */
-investmentsRouter.get("/", requireAuth, async (req, res) => {
+investmentsRouter.get("/", async (req, res) => {
   const items = await prisma.plaidItem.findMany({
-    where: { userId: req.userId!, status: "active" },
+    where: { workspaceId: req.workspaceId, status: "active" },
   });
 
   await Promise.allSettled(
@@ -55,7 +54,7 @@ investmentsRouter.get("/", requireAuth, async (req, res) => {
   );
 
   const accounts = await prisma.account.findMany({
-    where: { item: { userId: req.userId! }, holdings: { some: {} } },
+    where: { item: { workspaceId: req.workspaceId }, holdings: { some: {} } },
     include: {
       holdings: { include: { security: true } },
       item: { select: { institutionName: true } },
@@ -121,11 +120,11 @@ investmentsRouter.get("/", requireAuth, async (req, res) => {
  * returns both figures separately rather than pretending to chart one
  * true "portfolio vs. benchmark" line Plaid's data doesn't support yet.
  */
-investmentsRouter.get("/performance", requireAuth, async (req, res) => {
+investmentsRouter.get("/performance", async (req, res) => {
   const sp500 = await getSP500History(90);
 
   const holdings = await prisma.holding.findMany({
-    where: { account: { item: { userId: req.userId! } } },
+    where: { account: { item: { workspaceId: req.workspaceId } } },
   });
 
   const totalCostBasis = sumMoney(holdings.map((h) => h.costBasis));

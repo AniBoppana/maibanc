@@ -4,12 +4,9 @@ import { cpSync, mkdtempSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+import { newDatabase, skip } from "./helpers";
 
 // Upgrades a database that already holds data, the way a release does (`npm run test:db`).
-const url = process.env.TEST_DATABASE_URL;
-const skip = !url && "TEST_DATABASE_URL is not set";
-if (url) assert.ok(["localhost", "127.0.0.1"].includes(new URL(url).hostname), "tests only run against a local database");
-
 const PRISMA_DIR = join(__dirname, "../prisma");
 const LAST_BEFORE = "20261230000000_add_detailed_category";
 
@@ -30,11 +27,7 @@ function migrate(databaseUrl: string, upTo?: string) {
 
 test("upgrading keeps every stored total, to the cent", { skip }, async () => {
   const { PrismaClient } = await import("@prisma/client");
-  const admin = new PrismaClient({ datasourceUrl: url });
-  await admin.$executeRawUnsafe("DROP DATABASE IF EXISTS upgrade");
-  await admin.$executeRawUnsafe("CREATE DATABASE upgrade");
-  await admin.$disconnect();
-  const target = Object.assign(new URL(url!), { pathname: "/upgrade" }).toString();
+  const target = await newDatabase("upgrade", { migrate: false });
   migrate(target, LAST_BEFORE);
 
   const db = new PrismaClient({ datasourceUrl: target });
@@ -91,5 +84,29 @@ test("upgrading keeps every stored total, to the cent", { skip }, async () => {
     `SELECT quantity::float8 q, "institutionPrice"::float8 p, (SELECT "closePrice"::float8 FROM "Security") c FROM "Holding"`
   );
   assert.deepEqual(holding, { q: 12.3456789, p: 350.00001234, c: 0.00001234 });
+
+  // Everyone owns a Personal workspace holding exactly what they had.
+  const owners = await db.$queryRawUnsafe(`
+    SELECT u.id, u."clerkId", w.name, m.role FROM "User" u
+    JOIN "Workspace" w ON w."personalForUserId" = u.id JOIN "Membership" m ON m."workspaceId" = w.id AND m."userId" = u.id ORDER BY 1`);
+  assert.deepEqual(owners, ["user_1", "user_2", "user_3"].map((id) => ({ id, clerkId: id, name: "Personal", role: "owner" })));
+  for (const table of ["PlaidItem", "Budget", "SavingsGoal", "CategoryRule", "GroupedCategory"]) {
+    const [{ wrong, rows }] = await db.$queryRawUnsafe<any[]>(
+      `SELECT count(*) FILTER (WHERE t."userId" IS DISTINCT FROM w."personalForUserId")::int wrong, count(*)::int AS rows
+       FROM "${table}" t JOIN "Workspace" w ON w.id = t."workspaceId"`
+    );
+    assert.equal(wrong, 0, table);
+    assert.ok(rows > 0, table);
+  }
+
+  // Business accounts still make up the business report.
+  process.env.DATABASE_URL = target;
+  const { businessPnlReport } = await import("../src/services/reportsService");
+  const [{ id: workspaceId }] = await db.$queryRawUnsafe<any[]>(`SELECT id FROM "Workspace" WHERE "personalForUserId" = 'user_1'`);
+  const pnl = await businessPnlReport(workspaceId, {});
+  const [expected] = await db.$queryRawUnsafe<any[]>(`
+    SELECT round(-sum(amount), 2)::float8 AS net FROM "Transaction" WHERE "accountId" IN ('a8', 'a12')`);
+  assert.equal(pnl.netIncome, expected.net);
   await db.$disconnect();
+  await (await import("../src/db/client")).prisma.$disconnect();
 });

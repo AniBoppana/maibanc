@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
 import { getBudgetPacing } from "../services/forecastService";
 import { getEffectiveCategoryAmounts } from "../services/effectiveCategories";
 
@@ -25,12 +24,12 @@ function readableCategory(category: string): string {
  * unusually large for their category. In-app only: no email/push, so this
  * is cheap to recompute per request instead of needing a schedule + queue.
  */
-alertsRouter.get("/", requireAuth, async (req, res) => {
-  const userId = req.userId!;
+alertsRouter.get("/", async (req, res) => {
+  const { workspaceId } = req;
   const alerts: { id: string; severity: "warning" | "critical"; message: string }[] = [];
 
   const accounts = await prisma.account.findMany({
-    where: { item: { userId }, type: "depository" },
+    where: { item: { workspaceId }, type: "depository" },
     select: { id: true, name: true, nickname: true, currentBalance: true },
   });
   for (const a of accounts) {
@@ -47,7 +46,7 @@ alertsRouter.get("/", requireAuth, async (req, res) => {
     }
   }
 
-  const pacing = await getBudgetPacing(userId);
+  const pacing = await getBudgetPacing(workspaceId);
   for (const p of pacing) {
     if (!p.onTrack) {
       alerts.push({
@@ -64,8 +63,8 @@ alertsRouter.get("/", requireAuth, async (req, res) => {
   threeMonthsAgo.setMonth(threeMonthsAgo.getMonth() - 3);
 
   const [recent, historical] = await Promise.all([
-    getEffectiveCategoryAmounts(userId, { gte: sevenDaysAgo }),
-    getEffectiveCategoryAmounts(userId, { gte: threeMonthsAgo, lte: sevenDaysAgo }),
+    getEffectiveCategoryAmounts(workspaceId, { gte: sevenDaysAgo }),
+    getEffectiveCategoryAmounts(workspaceId, { gte: threeMonthsAgo, lte: sevenDaysAgo }),
   ]);
 
   const historicalByCategory = new Map<string, number[]>();

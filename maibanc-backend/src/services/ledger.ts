@@ -122,12 +122,12 @@ export function classify(transactions: ClassifiableTransaction[]): Kind[] {
 
 export type LedgerFilter = { from?: Date; to?: Date; accountIds?: string[]; businessOnly?: boolean };
 
-async function loadClassified(userId: string, filter: LedgerFilter) {
+async function loadClassified(workspaceId: string, filter: LedgerFilter) {
   const margin = PAIR_WINDOW_DAYS * DAY_MS;
   const accountSelect = { select: { id: true, type: true, isBusiness: true } } as const;
   const rows = await prisma.transaction.findMany({
     where: {
-      account: { item: { userId } },
+      account: { item: { workspaceId } },
       pending: false,
       date: {
         ...(filter.from ? { gte: new Date(filter.from.getTime() - margin) } : {}),
@@ -153,8 +153,8 @@ async function loadClassified(userId: string, filter: LedgerFilter) {
 }
 
 /** One entry per transaction, or per split for split transactions. */
-export async function loadLedger(userId: string, filter: LedgerFilter = {}): Promise<LedgerEntry[]> {
-  const transactions = await loadClassified(userId, filter);
+export async function loadLedger(workspaceId: string, filter: LedgerFilter = {}): Promise<LedgerEntry[]> {
+  const transactions = await loadClassified(workspaceId, filter);
   return transactions.flatMap((t) => {
     const common = {
       transactionId: t.id,

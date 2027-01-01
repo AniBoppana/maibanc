@@ -1,0 +1,387 @@
+import assert from "node:assert/strict";
+import { after, before, test } from "node:test";
+import { newDatabase, signUp, skip, startApp, url } from "./helpers";
+
+/**
+ * Goes through every route the app has, as an outsider, a viewer, a bookkeeper
+ * and an owner. A route missing from ROUTES fails the first test.
+ */
+type Ids = Awaited<ReturnType<typeof seed>>;
+type Case = {
+  path?: (ids: Ids) => string; // the real path and query, when the pattern alone won't do
+  body?: (ids: Ids) => unknown;
+  ownerOnly?: true;
+  status?: number; // what an owner gets; 200 unless given
+  unlogged?: true; // changes nothing, so leaves no audit entry
+};
+
+const day = new Date().toISOString().slice(0, 10);
+const csv = () => {
+  const form = new FormData();
+  form.append("file", new Blob([`Date,Description,Amount\n${day},Shop,1\n`]), "a.csv");
+  return form;
+};
+
+const ROUTES: Record<string, Case> = {
+  "PATCH /api/workspace": { body: () => ({ name: "New name" }), ownerOnly: true },
+  "GET /api/workspace/members": { ownerOnly: true },
+  "PATCH /api/workspace/members/:id": { path: (i) => `/api/workspace/members/${i.member}`, body: () => ({ role: "viewer" }), ownerOnly: true, status: 204 },
+  "DELETE /api/workspace/members/:id": { path: (i) => `/api/workspace/members/${i.member}`, ownerOnly: true, status: 204 },
+  "POST /api/workspace/invitations": { body: () => ({ email: "new@example.com", role: "viewer" }), ownerOnly: true, status: 201 },
+  "DELETE /api/workspace/invitations/:id": { path: (i) => `/api/workspace/invitations/${i.invitation}`, ownerOnly: true, status: 204 },
+  "GET /api/workspace/audit-log": { ownerOnly: true },
+
+  "POST /api/plaid/link-token": { ownerOnly: true, unlogged: true },
+  "POST /api/plaid/link-token/update": { body: (i) => ({ itemId: i.item }), ownerOnly: true, unlogged: true },
+  "POST /api/plaid/exchange-public-token": { body: () => ({ publicToken: "x" }), ownerOnly: true },
+  "GET /api/plaid/items": {},
+  "DELETE /api/plaid/items/:id": { path: (i) => `/api/plaid/items/${i.item}?history=delete`, ownerOnly: true, status: 204 },
+  "POST /api/plaid/items/:id/reconnected": { path: (i) => `/api/plaid/items/${i.item}/reconnected`, ownerOnly: true, status: 204 },
+
+  "GET /api/transactions": {},
+  "GET /api/transactions/categories": {},
+  "GET /api/transactions/monthly-summary": {},
+  "POST /api/transactions/sync": { unlogged: true },
+  "PATCH /api/transactions/:id/tax-category": { path: (i) => `/api/transactions/${i.transaction}/tax-category`, body: () => ({ taxCategory: "MEDICAL" }) },
+  "PATCH /api/transactions/:id/category": { path: (i) => `/api/transactions/${i.transaction}/category`, body: () => ({ category: "Changed", createRule: true }) },
+  "PATCH /api/transactions/:id/reassign": { path: (i) => `/api/transactions/${i.transaction}/reassign`, body: (i) => ({ reassignedAccountId: i.card }) },
+  "POST /api/transactions/:id/split": { path: (i) => `/api/transactions/${i.transaction}/split`, body: () => ({ splits: [{ category: "A", amount: 10 }, { category: "B", amount: 2.5 }] }) },
+  "DELETE /api/transactions/:id/split": { path: (i) => `/api/transactions/${i.transaction}/split`, status: 204 },
+
+  "GET /api/accounts": {},
+  "PATCH /api/accounts/:id/business": { path: (i) => `/api/accounts/${i.account}/business`, body: () => ({ isBusiness: true }) },
+  "PATCH /api/accounts/:id/nickname": { path: (i) => `/api/accounts/${i.account}/nickname`, body: () => ({ nickname: "Nick" }) },
+
+  "GET /api/budgets": {},
+  "POST /api/budgets": { body: () => ({ category: "FOOD", amount: 20 }), status: 201 },
+  "DELETE /api/budgets/:id": { path: (i) => `/api/budgets/${i.budget}`, status: 204 },
+
+  "GET /api/forecast": {},
+  "GET /api/investments": {},
+  "GET /api/investments/performance": {},
+  "GET /api/networth/history": {},
+  "GET /api/tax/summary": {},
+  "GET /api/tax/export.csv": {},
+  "GET /api/business/pnl": {},
+  "GET /api/alerts": {},
+  "GET /api/reports/:type": { path: (i) => `/api/reports/transaction-detail?accountIds=${i.account}` },
+
+  "GET /api/insights/prompts": {},
+  "POST /api/insights/chat": { body: () => ({ messages: [{ role: "user", content: "hi" }] }), status: 503, unlogged: true }, // no AI key in tests
+
+  "GET /api/category-rules": {},
+  "POST /api/category-rules": { body: () => ({ matchValue: "shop", category: "Shopping" }), status: 201 },
+  "DELETE /api/category-rules/:id": { path: (i) => `/api/category-rules/${i.rule}`, status: 204 },
+
+  "GET /api/savings-goals": {},
+  "POST /api/savings-goals": { body: (i) => ({ name: "Trip", targetAmount: 100, linkedAccountId: i.account }), status: 201 },
+  "PATCH /api/savings-goals/:id": { path: (i) => `/api/savings-goals/${i.goal}`, body: () => ({ currentAmount: 5 }) },
+  "DELETE /api/savings-goals/:id": { path: (i) => `/api/savings-goals/${i.goal}`, status: 204 },
+
+  "GET /api/groups": {},
+  "POST /api/groups": { body: (i) => ({ name: "Group", members: [{ type: "account", value: i.account }] }), status: 201 },
+  "PATCH /api/groups/:id": { path: (i) => `/api/groups/${i.group}`, body: () => ({ name: "Renamed" }) },
+  "DELETE /api/groups/:id": { path: (i) => `/api/groups/${i.group}`, status: 204 },
+
+  "POST /api/imports/preview": { body: csv, unlogged: true },
+  "POST /api/imports/commit": { body: (i) => ({ accountId: i.account, transactions: [{ date: day, name: "Imported", amount: 1 }] }), status: 201 },
+};
+// These work for anyone signed in, so they are tested one by one below.
+const PERSONAL = ["GET /api/workspaces", "POST /api/workspaces", "POST /api/invitations/lookup", "POST /api/invitations/accept"];
+
+let app: Awaited<ReturnType<typeof startApp>>;
+let prisma: typeof import("../src/db/client").prisma;
+let encrypt: (s: string) => string;
+let count = 0;
+
+/** A new customer with one of everything, a bookkeeper and a viewer. Every name contains "secret". */
+async function seed() {
+  const n = ++count;
+  const people = { owner: `owner${n}`, bookkeeper: `bookkeeper${n}`, viewer: `viewer${n}`, outsider: `outsider${n}` };
+  // A business, so that renaming it is allowed and its owner also has somewhere else to be.
+  await signUp(app.call, people.owner);
+  const created = await app.call("POST", "/api/workspaces", { name: `secret business ${n}` }, people.owner);
+  const workspace: string = created.body.workspace.id;
+  const memberIds: Record<string, string> = {};
+  for (const role of ["bookkeeper", "viewer"] as const) {
+    await signUp(app.call, people[role]);
+    const user = await prisma.user.findUniqueOrThrow({ where: { clerkId: people[role] } });
+    memberIds[role] = (await prisma.membership.create({ data: { workspaceId: workspace, userId: user.id, role } })).id;
+  }
+  const outsiderWorkspace = await signUp(app.call, people.outsider);
+
+  const item = await prisma.plaidItem.create({
+    data: { workspaceId: workspace, plaidItemId: `item${n}`, accessToken: encrypt("t"), institutionId: `ins${n}`, institutionName: "secret bank" },
+  });
+  const [account, card] = await Promise.all(
+    ["depository", "credit"].map((type) =>
+      prisma.account.create({
+        data: { itemId: item.id, plaidAccountId: `${type}${n}`, name: `secret ${type}`, type, currentBalance: 50 },
+      })
+    )
+  );
+  const transaction = await prisma.transaction.create({
+    data: {
+      accountId: account.id, plaidTransactionId: `t${n}`, amount: 12.5, date: new Date(day), name: "secret shop", category: "SECRET_CATEGORY",
+      taxCategory: "BUSINESS", splits: { create: [{ category: "secret split", amount: 12.5 }] },
+    },
+  });
+  const security = await prisma.security.create({ data: { plaidSecurityId: `s${n}`, name: "secret fund" } });
+  await prisma.holding.create({
+    data: { accountId: account.id, securityId: security.id, quantity: 1, institutionValue: 5, institutionPrice: 5, costBasis: 4 },
+  });
+  const scoped = { workspaceId: workspace };
+  const budget = await prisma.budget.create({ data: { ...scoped, category: "secret budget", amount: 10 } });
+  const rule = await prisma.categoryRule.create({ data: { ...scoped, matchValue: "secret match", category: "secret" } });
+  const goal = await prisma.savingsGoal.create({ data: { ...scoped, name: "secret goal", targetAmount: 10 } });
+  const group = await prisma.groupedCategory.create({
+    data: { ...scoped, name: "secret group", members: [{ type: "account", value: account.id }] },
+  });
+  const invitation = await prisma.invitation.create({
+    data: { ...scoped, email: "secret@example.com", role: "viewer", tokenHash: `hash${n}`, expiresAt: new Date(Date.now() + 1e9) },
+  });
+  return {
+    people, workspace, outsiderWorkspace, member: memberIds.bookkeeper, item: item.id, account: account.id, card: card.id,
+    transaction: transaction.id, budget: budget.id, rule: rule.id, goal: goal.id, group: group.id, invitation: invitation.id,
+  };
+}
+
+/** Every row in the database, except other people's workspaces coming into being and daily balance records. */
+async function everything() {
+  const tables = await prisma.$queryRaw<{ name: string }[]>`
+    SELECT tablename::text AS name FROM pg_tables WHERE schemaname = 'public' AND tablename NOT IN ('_prisma_migrations', 'BalanceSnapshot')`;
+  const rows: Record<string, string> = {};
+  for (const { name } of tables) {
+    const [r] = await prisma.$queryRawUnsafe<{ data: string }[]>(`SELECT coalesce(json_agg(t ORDER BY t.id), '[]')::text AS data FROM "${name}" t`);
+    rows[name] = r.data;
+  }
+  return rows;
+}
+
+const request = (route: string, ids: Ids) => {
+  const [method, pattern] = route.split(" ");
+  const spec = ROUTES[route];
+  return [method, spec.path?.(ids) ?? pattern, spec.body?.(ids)] as const;
+};
+const isRead = (route: string) => route.startsWith("GET ");
+
+before(async () => {
+  if (!url) return;
+  process.env.DATABASE_URL = await newDatabase("access");
+  ({ prisma } = await import("../src/db/client"));
+  ({ encrypt } = await import("../src/services/encryption"));
+  const plaid: any = (await import("../src/services/plaidClient")).plaidClient;
+  plaid.linkTokenCreate = async () => ({ data: { link_token: "link" } });
+  plaid.itemPublicTokenExchange = async () => ({ data: { access_token: "t", item_id: `linked${count}` } });
+  plaid.itemGet = async () => ({ data: { item: { institution_id: null } } });
+  plaid.itemRemove = async () => ({});
+  plaid.accountsGet = async () => ({ data: { accounts: [] } });
+  plaid.transactionsSync = async () => ({ data: { added: [], modified: [], removed: [], has_more: false, next_cursor: "c" } });
+  plaid.investmentsHoldingsGet = async () => ({ data: { securities: [], holdings: [] } });
+  app = await startApp();
+});
+after(async () => {
+  app?.close();
+  await prisma?.$disconnect();
+});
+
+test("every route in the app is covered here", { skip }, () => {
+  const list = (routers: [string, any][]) =>
+    routers.flatMap(([path, router]) =>
+      router.stack
+        .filter((layer: any) => layer.route)
+        .flatMap((layer: any) =>
+          Object.keys(layer.route.methods).map((m) => `${m.toUpperCase()} ${path}${layer.route.path === "/" ? "" : layer.route.path}`)
+        )
+    );
+  assert.deepEqual(list(app.workspaceRoutes).sort(), Object.keys(ROUTES).sort());
+  assert.deepEqual(list(app.personalRoutes).sort(), [...PERSONAL].sort());
+});
+
+test("nothing works without signing in", { skip }, async () => {
+  const ids = await seed();
+  const before = await everything();
+  for (const route of Object.keys(ROUTES)) {
+    const [method, path, body] = request(route, ids);
+    assert.equal((await app.call(method, path, body, undefined, ids.workspace)).status, 401, route);
+  }
+  for (const route of PERSONAL) {
+    const [method, path] = route.split(" ");
+    assert.equal((await app.call(method, path, method === "POST" ? {} : undefined)).status, 401, route);
+  }
+  assert.equal((await app.call("POST", "/api/plaid/webhook", {})).status, 401, "an unsigned webhook");
+  assert.deepEqual(await everything(), before);
+});
+
+test("a customer cannot read or change another customer's data on any route", { skip }, async () => {
+  const ids = await seed();
+  const secrets = [/secret/i, ...Object.values(ids).filter((v) => typeof v === "string" && v !== ids.outsiderWorkspace).map((v) => new RegExp(v as string))];
+  for (const route of Object.keys(ROUTES)) {
+    const [method, path, body] = request(route, ids);
+
+    // Naming the other customer's workspace.
+    const before = await everything();
+    const named = await app.call(method, path, body, ids.people.outsider, ids.workspace);
+    assert.equal(named.status, 404, `${route} in their workspace`);
+    assert.deepEqual(await everything(), before, `${route} in their workspace changed something`);
+
+    // Staying in their own workspace, but using the other customer's IDs.
+    const own = await app.call(method, path, body, ids.people.outsider);
+    for (const secret of secrets) assert.doesNotMatch(own.text, secret, `${route} revealed something`);
+    const usesIds = JSON.stringify([path, body]) !== JSON.stringify([route.split(" ")[1], ROUTES[route].body?.({} as Ids)]);
+    if (usesIds && !isRead(route)) assert.equal(own.status, 404, `${route} with their IDs: ${own.text}`);
+  }
+
+  // Whatever the outsider did above happened in their own workspace only.
+  const fresh = await seed();
+  const mine = async () => {
+    const where = { workspaceId: fresh.workspace };
+    return JSON.stringify(
+      await Promise.all([
+        prisma.workspace.findUnique({ where: { id: fresh.workspace } }),
+        prisma.membership.findMany({ where }), prisma.invitation.findMany({ where }), prisma.auditEntry.findMany({ where }),
+        prisma.plaidItem.findMany({ where, include: { accounts: { include: { transactions: { include: { splits: true } }, holdings: true } } } }),
+        prisma.budget.findMany({ where }), prisma.categoryRule.findMany({ where }), prisma.savingsGoal.findMany({ where }), prisma.groupedCategory.findMany({ where }),
+      ])
+    );
+  };
+  const before = await mine();
+  for (const route of Object.keys(ROUTES)) {
+    const [method, path, body] = request(route, fresh);
+    await app.call(method, path, body, fresh.people.outsider);
+    assert.equal(await mine(), before, `${route} changed another customer's data`);
+  }
+});
+
+test("a view-only member can read everything except owners' pages, and write nothing", { skip }, async () => {
+  const ids = await seed();
+  for (const [route, { ownerOnly }] of Object.entries(ROUTES)) {
+    const [method, path, body] = request(route, ids);
+    const before = await everything();
+    const { status } = await app.call(method, path, body, ids.people.viewer, ids.workspace);
+    assert.equal(status, isRead(route) && !ownerOnly ? 200 : 403, route);
+    assert.deepEqual(await everything(), before, `${route} changed something`);
+  }
+});
+
+test("a bookkeeper can do everything except what is for owners", { skip }, async () => {
+  for (const [route, { ownerOnly, status = 200 }] of Object.entries(ROUTES)) {
+    const ids = await seed();
+    const [method, path, body] = request(route, ids);
+    const res = await app.call(method, path, body, ids.people.bookkeeper, ids.workspace);
+    assert.equal(res.status, ownerOnly ? 403 : status, `${route}: ${res.text}`);
+  }
+});
+
+test("an owner can use every route, and each change is logged with who made it", { skip }, async () => {
+  for (const [route, { status = 200, unlogged }] of Object.entries(ROUTES)) {
+    const ids = await seed();
+    const [method, path, body] = request(route, ids);
+    const logged = () => prisma.auditEntry.findMany({ where: { workspaceId: ids.workspace }, include: { user: true }, orderBy: { createdAt: "asc" } });
+    const before = (await logged()).length;
+    const res = await app.call(method, path, body, ids.people.owner, ids.workspace);
+    assert.equal(res.status, status, `${route}: ${res.text}`);
+    const entries = (await logged()).slice(before);
+    assert.equal(entries.length, isRead(route) || unlogged ? 0 : 1, `${route} audit entries`);
+    for (const entry of entries) {
+      assert.equal(entry.user?.clerkId, ids.people.owner, route);
+      assert.equal(entry.action, route);
+      assert.notEqual(entry.summary, "Made a change", `${route} should say what it did`);
+    }
+  }
+});
+
+test("invitations work once, only for the address they were sent to", { skip }, async () => {
+  const ids = await seed();
+  const { owner, outsider } = ids.people;
+  const invite = (email: string, role = "viewer") =>
+    app.call("POST", "/api/workspace/invitations", { email, role }, owner, ids.workspace);
+  const guest = `guest${count}`;
+  await signUp(app.call, guest);
+
+  const { token } = (await invite(`${guest}@Example.com`, "bookkeeper")).body;
+  assert.ok(!(await everything()).Invitation.includes(token), "the token itself is never stored");
+  for (const step of ["lookup", "accept"]) {
+    const wrong = await app.call("POST", `/api/invitations/${step}`, { token }, outsider);
+    assert.equal(wrong.status, 403);
+    assert.doesNotMatch(wrong.text, /secret|guest/);
+    assert.equal((await app.call("POST", `/api/invitations/${step}`, { token: "made up" }, outsider)).status, 404);
+  }
+  const look = await app.call("POST", "/api/invitations/lookup", { token }, guest);
+  assert.deepEqual(look.body.invitation, { workspaceName: `secret business ${count}`, role: "bookkeeper" });
+
+  // Accepted twice at once: one works.
+  const both = await Promise.all([1, 2].map(() => app.call("POST", "/api/invitations/accept", { token }, guest)));
+  assert.equal(both.filter((r) => r.status === 200).length, 1);
+  assert.equal(await prisma.membership.count({ where: { workspaceId: ids.workspace } }), 4);
+  assert.equal((await app.call("GET", "/api/accounts", undefined, guest, ids.workspace)).body.accounts.length, 2);
+  assert.equal((await app.call("POST", "/api/invitations/accept", { token }, guest)).status, 404);
+
+  // Withdrawn, replaced and expired ones don't.
+  const first = (await invite(`${outsider}@example.com`)).body;
+  const second = (await invite(`${outsider}@example.com`)).body;
+  const accept = (t: string) => app.call("POST", "/api/invitations/accept", { token: t }, outsider);
+  assert.equal((await accept(first.token)).status, 404);
+  await prisma.invitation.update({ where: { id: second.invitation.id }, data: { expiresAt: new Date(0) } });
+  assert.equal((await accept(second.token)).status, 404);
+  const third = (await invite(`${outsider}@example.com`)).body;
+  await app.call("DELETE", `/api/workspace/invitations/${third.invitation.id}`, undefined, owner, ids.workspace);
+  assert.equal((await accept(third.token)).status, 404);
+
+  // An invitation never changes the role of someone who is already in.
+  const again = (await invite(`${guest}@example.com`, "owner")).body;
+  assert.equal((await app.call("POST", "/api/invitations/accept", { token: again.token }, guest)).status, 409);
+});
+
+test("a workspace always keeps an owner, and losing access is immediate", { skip }, async () => {
+  const ids = await seed();
+  const { owner, bookkeeper } = ids.people;
+  const members = async (workspace: string, who: string) => (await app.call("GET", "/api/workspace/members", undefined, who, workspace)).body.members;
+  const own = (await members(ids.workspace, owner)).find((m: any) => m.isYou);
+  const change = (id: string, role: string, who = owner) => app.call("PATCH", `/api/workspace/members/${id}`, { role }, who, ids.workspace);
+  assert.equal((await change(own.id, "viewer")).status, 400);
+  assert.equal((await app.call("DELETE", `/api/workspace/members/${own.id}`, undefined, owner, ids.workspace)).status, 400);
+
+  // Two owners stepping down at once: one of them has to stay.
+  await change(ids.member, "owner");
+  const both = await Promise.all([change(own.id, "viewer"), change(ids.member, "viewer", bookkeeper)]);
+  assert.equal(both.filter((r) => r.status === 204).length, 1);
+  assert.equal(await prisma.membership.count({ where: { workspaceId: ids.workspace, role: "owner" } }), 1);
+
+  // Your Personal workspace stays yours even if you share it with another owner.
+  const personal = await signUp(app.call, owner);
+  const other = await prisma.user.findUniqueOrThrow({ where: { clerkId: bookkeeper } });
+  await prisma.membership.create({ data: { workspaceId: personal, userId: other.id, role: "owner" } });
+  const [mine] = (await members(personal, bookkeeper)).filter((m: any) => m.isPermanent);
+  assert.equal((await app.call("DELETE", `/api/workspace/members/${mine.id}`, undefined, bookkeeper, personal)).status, 400);
+  const shared = (await app.call("GET", "/api/workspaces", undefined, bookkeeper)).body.workspaces.find((w: any) => w.id === personal);
+  assert.equal(shared.name, `Personal (${owner}@example.com)`);
+
+  await prisma.membership.deleteMany({ where: { workspaceId: personal, userId: other.id } });
+  assert.equal((await app.call("GET", "/api/accounts", undefined, bookkeeper, personal)).status, 404);
+});
+
+test("a business has its own books, all of them business", { skip }, async () => {
+  const personal = await signUp(app.call, "founder");
+  const business = (await app.call("POST", "/api/workspaces", { name: "Shop" }, "founder")).body.workspace.id;
+  const transactions = [{ date: `${day}`, name: "Sale", amount: -100 }];
+  const commit = await app.call("POST", "/api/imports/commit", { newAccount: { name: "Till", type: "depository" }, transactions }, "founder", business);
+  assert.equal(commit.status, 201, commit.text);
+  const pnl = (workspace: string) => app.call("GET", "/api/business/pnl", undefined, "founder", workspace);
+  assert.deepEqual([(await pnl(business)).body.totalIncome, (await pnl(personal)).body.totalIncome], [100, 0]);
+  assert.equal((await app.call("PATCH", `/api/accounts/${commit.body.accountId}/business`, { isBusiness: false }, "founder", business)).status, 400);
+
+  const log = (await app.call("GET", "/api/workspace/audit-log", undefined, "founder", business)).body;
+  assert.deepEqual(log.entries.map((e: any) => [e.who, e.summary]), [
+    ["founder@example.com", "Imported 1 transactions into Till"],
+    ["founder@example.com", 'Created the business "Shop"'],
+  ]);
+});
+
+test("new users get an ID of their own, once, however many requests arrive together", { skip }, async () => {
+  const replies = await Promise.all(Array.from({ length: 8 }, () => app.call("GET", "/api/accounts", undefined, "newcomer")));
+  assert.deepEqual(replies.map((r) => r.status), Array(8).fill(200));
+  const user = await prisma.user.findUniqueOrThrow({ where: { clerkId: "newcomer" }, include: { memberships: true } });
+  assert.notEqual(user.id, "newcomer");
+  assert.equal(user.memberships.length, 1);
+});

@@ -8,28 +8,28 @@ export type CategoryAmount = { category: string; amount: number; date: Date };
  * ones, with splits and manual categories applied and transfers left out.
  */
 export async function getEffectiveCategoryAmounts(
-  userId: string,
+  workspaceId: string,
   range: { gte?: Date; lte?: Date } = {}
 ): Promise<CategoryAmount[]> {
-  const entries = await loadLedger(userId, { from: range.gte, to: range.lte });
+  const entries = await loadLedger(workspaceId, { from: range.gte, to: range.lte });
   return entries.filter((e) => e.kind === "spend");
 }
 
-/** Every category name the user has ever used — Plaid's raw taxonomy plus manual overrides and split categories. */
-export async function getAllKnownCategories(userId: string): Promise<string[]> {
+/** Every category name the workspace has ever used — Plaid's raw taxonomy plus manual overrides and split categories. */
+export async function getAllKnownCategories(workspaceId: string): Promise<string[]> {
   const [raw, userCats, splitCats] = await Promise.all([
     prisma.transaction.findMany({
-      where: { account: { item: { userId } }, category: { not: null } },
+      where: { account: { item: { workspaceId } }, category: { not: null } },
       select: { category: true },
       distinct: ["category"],
     }),
     prisma.transaction.findMany({
-      where: { account: { item: { userId } }, userCategory: { not: null } },
+      where: { account: { item: { workspaceId } }, userCategory: { not: null } },
       select: { userCategory: true },
       distinct: ["userCategory"],
     }),
     prisma.transactionSplit.findMany({
-      where: { transaction: { account: { item: { userId } } } },
+      where: { transaction: { account: { item: { workspaceId } } } },
       select: { category: true },
       distinct: ["category"],
     }),

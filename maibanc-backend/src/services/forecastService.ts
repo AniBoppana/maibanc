@@ -10,11 +10,11 @@ const DAY_MS = 24 * 60 * 60 * 1000;
  * Plaid convention: positive amount = money out. Respects manual category
  * overrides and split transactions (see effectiveCategories.ts).
  */
-export async function getCategoryAverages(userId: string, months = 3) {
+export async function getCategoryAverages(workspaceId: string, months = 3) {
   const since = new Date();
   since.setMonth(since.getMonth() - months);
 
-  const amounts = await getEffectiveCategoryAmounts(userId, { gte: since });
+  const amounts = await getEffectiveCategoryAmounts(workspaceId, { gte: since });
 
   const totals = new Map<string, number>();
   for (const a of amounts) {
@@ -34,13 +34,13 @@ export async function getCategoryAverages(userId: string, months = 3) {
  * Detects recurring charges (subscriptions, rent, bills) by grouping on
  * merchant + rounded amount and checking for roughly monthly intervals.
  */
-export async function detectRecurring(userId: string, months = 4) {
+export async function detectRecurring(workspaceId: string, months = 4) {
   const since = new Date();
   since.setMonth(since.getMonth() - months);
 
   // Split parts are merged back: a recurring charge recurs as one amount.
   const byTransaction = new Map<string, { amount: number; date: Date; name: string; category: string }>();
-  for (const e of await loadLedger(userId, { from: since })) {
+  for (const e of await loadLedger(workspaceId, { from: since })) {
     if (e.kind !== "spend") continue;
     const seen = byTransaction.get(e.transactionId);
     if (seen) seen.amount = addMoney(seen.amount, e.amount);
@@ -84,15 +84,15 @@ export async function detectRecurring(userId: string, months = 4) {
  * Compares month-to-date spend against each budget and projects
  * where you'll land by month-end at the current daily pace.
  */
-export async function getBudgetPacing(userId: string) {
+export async function getBudgetPacing(workspaceId: string) {
   const now = new Date();
   const startOfMonth = new Date(now.getFullYear(), now.getMonth(), 1);
   const daysInMonth = new Date(now.getFullYear(), now.getMonth() + 1, 0).getDate();
   const dayOfMonth = now.getDate();
 
   const [budgets, amounts] = await Promise.all([
-    prisma.budget.findMany({ where: { userId } }),
-    getEffectiveCategoryAmounts(userId, { gte: startOfMonth }),
+    prisma.budget.findMany({ where: { workspaceId } }),
+    getEffectiveCategoryAmounts(workspaceId, { gte: startOfMonth }),
   ]);
 
   const spentByCategory = new Map<string, number>();
@@ -120,9 +120,9 @@ export async function getBudgetPacing(userId: string) {
  * Projects end-of-month balance using current balances and a linear
  * daily spend/income rate based on month-to-date activity.
  */
-export async function getBalanceProjection(userId: string) {
+export async function getBalanceProjection(workspaceId: string) {
   const accounts = await prisma.account.findMany({
-    where: { item: { userId }, type: { in: ["depository"] } },
+    where: { item: { workspaceId }, type: { in: ["depository"] } },
     select: { currentBalance: true },
   });
 
@@ -134,7 +134,7 @@ export async function getBalanceProjection(userId: string) {
   const dayOfMonth = now.getDate();
   const daysRemaining = daysInMonth - dayOfMonth;
 
-  const month = ledgerTotals(await loadLedger(userId, { from: startOfMonth }));
+  const month = ledgerTotals(await loadLedger(workspaceId, { from: startOfMonth }));
   const dailySpend = month.expenses / dayOfMonth;
   const dailyIncome = month.income / dayOfMonth;
 
@@ -154,11 +154,11 @@ export async function getBalanceProjection(userId: string) {
  * Groups transactions by calendar month and sums by category.
  * Returns the last `months` months for the month-over-month chart.
  */
-export async function getMonthlySummary(userId: string, months = 6) {
+export async function getMonthlySummary(workspaceId: string, months = 6) {
   const since = new Date();
   since.setMonth(since.getMonth() - months);
 
-  const amounts = await getEffectiveCategoryAmounts(userId, { gte: since });
+  const amounts = await getEffectiveCategoryAmounts(workspaceId, { gte: since });
 
   const byMonth = new Map<string, Record<string, number>>();
   for (const a of amounts) {

@@ -87,11 +87,3 @@ export async function syncInvestmentsForItem(itemDbId: string, accessToken: stri
     });
   }
 }
-
-export async function syncInvestmentsForUser(userId: string, decryptFn: (s: string) => string) {
-  const items = await prisma.plaidItem.findMany({ where: { userId, status: "active" } });
-  for (const item of items) {
-    await syncInvestmentsForItem(item.id, decryptFn(item.accessToken));
-  }
-  return items.length;
-}

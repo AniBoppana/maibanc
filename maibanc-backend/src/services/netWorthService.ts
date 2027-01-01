@@ -9,9 +9,9 @@ function dateKey(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Records today's real balance for every account of a user. Idempotent per day. */
-export async function takeDailySnapshot(userId: string) {
-  const accounts = await prisma.account.findMany({ where: { item: { userId } } });
+/** Records today's real balance for every account in a workspace. Idempotent per day. */
+export async function takeDailySnapshot(workspaceId: string) {
+  const accounts = await prisma.account.findMany({ where: { item: { workspaceId } } });
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
 
@@ -36,9 +36,9 @@ export async function takeDailySnapshot(userId: string) {
  * by transactions, approximate for investment accounts whose value also
  * moves with market price).
  */
-export async function getNetWorthHistory(userId: string, days = 365) {
+export async function getNetWorthHistory(workspaceId: string, days = 365) {
   const accounts = await prisma.account.findMany({
-    where: { item: { userId, status: { not: "disconnected" } } },
+    where: { item: { workspaceId, status: { not: "disconnected" } } },
     include: { snapshots: true },
   });
 
@@ -47,7 +47,7 @@ export async function getNetWorthHistory(userId: string, days = 365) {
   windowStart.setUTCDate(windowStart.getUTCDate() - days);
 
   const transactions = await prisma.transaction.findMany({
-    where: { account: { item: { userId } }, date: { gte: windowStart } },
+    where: { account: { item: { workspaceId } }, date: { gte: windowStart } },
     select: { accountId: true, amount: true, date: true },
   });
 

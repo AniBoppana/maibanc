@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
+import { audit, dollars } from "../middleware/audit";
 
 export const savingsGoalsRouter = Router();
 
@@ -10,9 +10,9 @@ export const savingsGoalsRouter = Router();
  * Progress is the linked account's live balance when one is set, otherwise
  * the manually tracked currentAmount.
  */
-savingsGoalsRouter.get("/", requireAuth, async (req, res) => {
+savingsGoalsRouter.get("/", async (req, res) => {
   const goals = await prisma.savingsGoal.findMany({
-    where: { userId: req.userId! },
+    where: { workspaceId: req.workspaceId },
     include: { linkedAccount: { select: { id: true, name: true, nickname: true, currentBalance: true } } },
     orderBy: { createdAt: "asc" },
   });
@@ -39,7 +39,7 @@ const createSchema = z.object({
   currentAmount: z.number().min(0).optional(),
 });
 
-savingsGoalsRouter.post("/", requireAuth, async (req, res) => {
+savingsGoalsRouter.post("/", async (req, res) => {
   const parsed = createSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -49,7 +49,7 @@ savingsGoalsRouter.post("/", requireAuth, async (req, res) => {
 
   if (linkedAccountId) {
     const account = await prisma.account.findFirst({
-      where: { id: linkedAccountId, item: { userId: req.userId! } },
+      where: { id: linkedAccountId, item: { workspaceId: req.workspaceId } },
     });
     if (!account) {
       res.status(404).json({ error: "Linked account not found." });
@@ -59,7 +59,7 @@ savingsGoalsRouter.post("/", requireAuth, async (req, res) => {
 
   const goal = await prisma.savingsGoal.create({
     data: {
-      userId: req.userId!,
+      workspaceId: req.workspaceId,
       name,
       targetAmount,
       targetDate: targetDate ? new Date(targetDate) : null,
@@ -67,6 +67,7 @@ savingsGoalsRouter.post("/", requireAuth, async (req, res) => {
       currentAmount: currentAmount ?? 0,
     },
   });
+  audit(res, `Added the savings goal "${goal.name}" of ${dollars(goal.targetAmount)}`, goal.id);
   res.status(201).json({ goal });
 });
 
@@ -77,13 +78,13 @@ const updateSchema = z.object({
   currentAmount: z.number().min(0).optional(),
 });
 
-savingsGoalsRouter.patch("/:id", requireAuth, async (req, res) => {
+savingsGoalsRouter.patch("/:id", async (req, res) => {
   const parsed = updateSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
-  const goal = await prisma.savingsGoal.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  const goal = await prisma.savingsGoal.findFirst({ where: { id: req.params.id, workspaceId: req.workspaceId } });
   if (!goal) {
     res.status(404).json({ error: "Goal not found." });
     return;
@@ -97,15 +98,17 @@ savingsGoalsRouter.patch("/:id", requireAuth, async (req, res) => {
       ...(targetDate !== undefined ? { targetDate: targetDate ? new Date(targetDate) : null } : {}),
     },
   });
+  audit(res, `Changed the savings goal "${updated.name}": ${dollars(updated.currentAmount)} of ${dollars(updated.targetAmount)}`);
   res.json({ goal: updated });
 });
 
-savingsGoalsRouter.delete("/:id", requireAuth, async (req, res) => {
-  const goal = await prisma.savingsGoal.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+savingsGoalsRouter.delete("/:id", async (req, res) => {
+  const goal = await prisma.savingsGoal.findFirst({ where: { id: req.params.id, workspaceId: req.workspaceId } });
   if (!goal) {
     res.status(404).json({ error: "Goal not found." });
     return;
   }
   await prisma.savingsGoal.delete({ where: { id: goal.id } });
+  audit(res, `Deleted the savings goal "${goal.name}"`);
   res.status(204).send();
 });

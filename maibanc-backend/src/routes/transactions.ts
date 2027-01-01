@@ -1,14 +1,22 @@
-import { Router } from "express";
+import { Router, type Request } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
+import { audit, dollars } from "../middleware/audit";
 import { decrypt } from "../services/encryption";
-import { syncAllItemsForUser } from "../services/transactionSync";
+import { syncAllItemsForWorkspace } from "../services/transactionSync";
 import { sumMoney, toCents } from "../services/money";
 import { getMonthlySummary } from "../services/forecastService";
 import { getAllKnownCategories } from "../services/effectiveCategories";
 
 export const transactionsRouter = Router();
+
+/** The transaction in the URL, if it is in this workspace. */
+const findOwn = (req: Request<{ id: string }>) =>
+  prisma.transaction.findFirst({ where: { id: req.params.id, account: { item: { workspaceId: req.workspaceId } } } });
+
+/** How the audit log refers to a transaction. */
+const label = (t: { name: string; amount: number; date: Date }) =>
+  `"${t.name}" (${dollars(t.amount)}, ${t.date.toISOString().slice(0, 10)})`;
 
 const listQuerySchema = z.object({
   category: z.string().optional(),
@@ -21,11 +29,11 @@ const listQuerySchema = z.object({
 
 /**
  * GET /api/transactions
- * Lists the signed-in user's transactions, newest first.
+ * Lists the workspace's transactions, newest first.
  * Supports filtering by category, date range, free-text search, and
  * cursor-based pagination.
  */
-transactionsRouter.get("/", requireAuth, async (req, res) => {
+transactionsRouter.get("/", async (req, res) => {
   const parsed = listQuerySchema.safeParse(req.query);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -63,7 +71,7 @@ transactionsRouter.get("/", requireAuth, async (req, res) => {
 
   const transactions = await prisma.transaction.findMany({
     where: {
-      account: { item: { userId: req.userId! } },
+      account: { item: { workspaceId: req.workspaceId } },
       ...(conditions.length > 0 ? { AND: conditions } : {}),
     },
     orderBy: { date: "desc" },
@@ -81,11 +89,11 @@ transactionsRouter.get("/", requireAuth, async (req, res) => {
 
 /**
  * GET /api/transactions/categories
- * Every category the user has ever used: Plaid's raw taxonomy, manual
+ * Every category the workspace has ever used: Plaid's raw taxonomy, manual
  * overrides, and split categories combined.
  */
-transactionsRouter.get("/categories", requireAuth, async (req, res) => {
-  const categories = await getAllKnownCategories(req.userId!);
+transactionsRouter.get("/categories", async (req, res) => {
+  const categories = await getAllKnownCategories(req.workspaceId);
   res.json({ categories });
 });
 
@@ -93,9 +101,9 @@ transactionsRouter.get("/categories", requireAuth, async (req, res) => {
  * GET /api/transactions/monthly-summary
  * Groups transactions by month and sums by category (for the chart).
  */
-transactionsRouter.get("/monthly-summary", requireAuth, async (req, res) => {
+transactionsRouter.get("/monthly-summary", async (req, res) => {
   const months = Number(req.query.months ?? 6);
-  const summary = await getMonthlySummary(req.userId!, months);
+  const summary = await getMonthlySummary(req.workspaceId, months);
   res.json({ summary });
 });
 
@@ -118,18 +126,15 @@ const taxTagSchema = z.object({
  * Body: { taxCategory: one of TAX_CATEGORIES | null }
  * Tags (or clears) a transaction's tax category for the Tax Report.
  */
-transactionsRouter.patch("/:id/tax-category", requireAuth, async (req, res) => {
+transactionsRouter.patch("/:id/tax-category", async (req, res) => {
   const parsed = taxTagSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
 
-  const txn = await prisma.transaction.findUnique({
-    where: { id: req.params.id },
-    include: { account: { include: { item: true } } },
-  });
-  if (!txn || txn.account.item.userId !== req.userId) {
+  const txn = await findOwn(req);
+  if (!txn) {
     res.status(404).json({ error: "Transaction not found." });
     return;
   }
@@ -138,6 +143,7 @@ transactionsRouter.patch("/:id/tax-category", requireAuth, async (req, res) => {
     where: { id: req.params.id },
     data: { taxCategory: parsed.data.taxCategory },
   });
+  audit(res, `Tax tag of ${label(txn)}: ${txn.taxCategory ?? "none"} to ${updated.taxCategory ?? "none"}`);
   res.json({ transaction: updated });
 });
 
@@ -154,18 +160,15 @@ const categorySchema = z.object({
  * saves a CategoryRule so future transactions from the same merchant are
  * categorized automatically.
  */
-transactionsRouter.patch("/:id/category", requireAuth, async (req, res) => {
+transactionsRouter.patch("/:id/category", async (req, res) => {
   const parsed = categorySchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
 
-  const txn = await prisma.transaction.findUnique({
-    where: { id: req.params.id },
-    include: { account: { include: { item: true } } },
-  });
-  if (!txn || txn.account.item.userId !== req.userId) {
+  const txn = await findOwn(req);
+  if (!txn) {
     res.status(404).json({ error: "Transaction not found." });
     return;
   }
@@ -179,7 +182,7 @@ transactionsRouter.patch("/:id/category", requireAuth, async (req, res) => {
   if (parsed.data.createRule && parsed.data.category) {
     const matchValue = txn.merchantName ?? txn.name;
     await prisma.categoryRule.create({
-      data: { userId: req.userId!, matchValue, category: parsed.data.category },
+      data: { workspaceId: req.workspaceId, matchValue, category: parsed.data.category },
     });
 
     // Also apply retroactively to this merchant's other prior transactions —
@@ -187,7 +190,7 @@ transactionsRouter.patch("/:id/category", requireAuth, async (req, res) => {
     // which reads as broken when you check the transactions you already have.
     const { count } = await prisma.transaction.updateMany({
       where: {
-        account: { item: { userId: req.userId! } },
+        account: { item: { workspaceId: req.workspaceId } },
         id: { not: txn.id },
         userCategory: null,
         OR: [
@@ -200,6 +203,11 @@ transactionsRouter.patch("/:id/category", requireAuth, async (req, res) => {
     appliedTo = count;
   }
 
+  audit(
+    res,
+    `Category of ${label(txn)}: ${txn.userCategory ?? txn.category ?? "none"} to ${updated.userCategory ?? updated.category ?? "none"}` +
+      (parsed.data.createRule && parsed.data.category ? `, with a rule applied to ${appliedTo} others` : "")
+  );
   res.json({ transaction: updated, appliedTo });
 });
 
@@ -215,37 +223,36 @@ const reassignSchema = z.object({
  * Plaid transaction and account are never touched — this only changes
  * which account Business P&L and per-account views attribute it to.
  */
-transactionsRouter.patch("/:id/reassign", requireAuth, async (req, res) => {
+transactionsRouter.patch("/:id/reassign", async (req, res) => {
   const parsed = reassignSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
 
-  const txn = await prisma.transaction.findUnique({
-    where: { id: req.params.id },
-    include: { account: { include: { item: true } } },
-  });
-  if (!txn || txn.account.item.userId !== req.userId) {
+  const txn = await findOwn(req);
+  if (!txn) {
     res.status(404).json({ error: "Transaction not found." });
     return;
   }
 
+  let targetName = "its own account";
   if (parsed.data.reassignedAccountId) {
-    const target = await prisma.account.findUnique({
-      where: { id: parsed.data.reassignedAccountId },
-      include: { item: true },
+    const target = await prisma.account.findFirst({
+      where: { id: parsed.data.reassignedAccountId, item: { workspaceId: req.workspaceId } },
     });
-    if (!target || target.item.userId !== req.userId) {
+    if (!target) {
       res.status(404).json({ error: "Target account not found." });
       return;
     }
+    targetName = target.nickname ?? target.name;
   }
 
   const updated = await prisma.transaction.update({
     where: { id: req.params.id },
     data: { reassignedAccountId: parsed.data.reassignedAccountId },
   });
+  audit(res, `Attributed ${label(txn)} to ${targetName}`);
   res.json({ transaction: updated });
 });
 
@@ -260,18 +267,15 @@ const splitSchema = z.object({
  * Body: { splits: [{ category, amount }, ...] } — amounts must sum to the
  * transaction's own amount. Replaces any existing splits.
  */
-transactionsRouter.post("/:id/split", requireAuth, async (req, res) => {
+transactionsRouter.post("/:id/split", async (req, res) => {
   const parsed = splitSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
 
-  const txn = await prisma.transaction.findUnique({
-    where: { id: req.params.id },
-    include: { account: { include: { item: true } } },
-  });
-  if (!txn || txn.account.item.userId !== req.userId) {
+  const txn = await findOwn(req);
+  if (!txn) {
     res.status(404).json({ error: "Transaction not found." });
     return;
   }
@@ -293,6 +297,7 @@ transactionsRouter.post("/:id/split", requireAuth, async (req, res) => {
     where: { id: txn.id },
     include: { splits: true },
   });
+  audit(res, `Split ${label(txn)}: ${parsed.data.splits.map((s) => `${s.category} ${dollars(s.amount)}`).join(", ")}`);
   res.json({ transaction: withSplits });
 });
 
@@ -300,17 +305,15 @@ transactionsRouter.post("/:id/split", requireAuth, async (req, res) => {
  * DELETE /api/transactions/:id/split
  * Clears any splits, reverting the transaction to its own single category.
  */
-transactionsRouter.delete("/:id/split", requireAuth, async (req, res) => {
-  const txn = await prisma.transaction.findUnique({
-    where: { id: req.params.id },
-    include: { account: { include: { item: true } } },
-  });
-  if (!txn || txn.account.item.userId !== req.userId) {
+transactionsRouter.delete("/:id/split", async (req, res) => {
+  const txn = await findOwn(req);
+  if (!txn) {
     res.status(404).json({ error: "Transaction not found." });
     return;
   }
 
   await prisma.transactionSplit.deleteMany({ where: { transactionId: txn.id } });
+  audit(res, `Removed the split from ${label(txn)}`);
   res.status(204).send();
 });
 
@@ -318,9 +321,10 @@ transactionsRouter.delete("/:id/split", requireAuth, async (req, res) => {
  * POST /api/transactions/sync
  * Manually re-syncs all connected items.
  */
-transactionsRouter.post("/sync", requireAuth, async (req, res) => {
+transactionsRouter.post("/sync", async (req, res) => {
+  audit(res, null); // fetches what the banks already have
   try {
-    const itemCount = await syncAllItemsForUser(req.userId!, decrypt);
+    const itemCount = await syncAllItemsForWorkspace(req.workspaceId, decrypt);
     res.json({ syncedItems: itemCount });
   } catch (err: any) {
     console.error("Manual sync error:", err?.response?.data ?? err);

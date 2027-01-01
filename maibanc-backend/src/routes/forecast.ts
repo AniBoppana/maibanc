@@ -1,5 +1,4 @@
 import { Router } from "express";
-import { requireAuth } from "../middleware/auth";
 import {
   getCategoryAverages,
   detectRecurring,
@@ -17,13 +16,13 @@ export const forecastRouter = Router();
  *   - budgetPacing: how each budget is tracking vs month-to-date spend
  *   - balanceProjection: estimated end-of-month balance based on daily rate
  */
-forecastRouter.get("/", requireAuth, async (req, res) => {
+forecastRouter.get("/", async (req, res) => {
   try {
     const [categoryAverages, recurring, budgetPacing, balanceProjection] = await Promise.all([
-      getCategoryAverages(req.userId!),
-      detectRecurring(req.userId!),
-      getBudgetPacing(req.userId!),
-      getBalanceProjection(req.userId!),
+      getCategoryAverages(req.workspaceId),
+      detectRecurring(req.workspaceId),
+      getBudgetPacing(req.workspaceId),
+      getBalanceProjection(req.workspaceId),
     ]);
 
     res.json({ categoryAverages, recurring, budgetPacing, balanceProjection });

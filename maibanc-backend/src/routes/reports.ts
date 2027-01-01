@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { z } from "zod";
-import { requireAuth } from "../middleware/auth";
 import { REPORT_TYPES, runReport, type ReportType } from "../services/reportsService";
 
 export const reportsRouter = Router();
@@ -17,7 +16,7 @@ const querySchema = z.object({
  * be omitted for an open-ended range); accountIds is a comma-separated
  * list to scope the report to specific accounts (omit for all accounts).
  */
-reportsRouter.get("/:type", requireAuth, async (req, res) => {
+reportsRouter.get("/:type", async (req, res) => {
   const type = req.params.type as ReportType;
   if (!REPORT_TYPES.includes(type)) {
     res.status(404).json({ error: `Unknown report type "${type}".`, availableTypes: REPORT_TYPES });
@@ -32,7 +31,7 @@ reportsRouter.get("/:type", requireAuth, async (req, res) => {
   const { from, to, accountIds } = parsed.data;
 
   try {
-    const result = await runReport(type, req.userId!, {
+    const result = await runReport(type, req.workspaceId, {
       from: from ? new Date(from) : undefined,
       to: to ? new Date(to) : undefined,
       accountIds: accountIds ? accountIds.split(",").filter(Boolean) : undefined,

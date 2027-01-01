@@ -1,9 +1,12 @@
-import express from "express";
+import express, { type Router } from "express";
 import cors from "cors";
 import helmet from "helmet";
 import { clerkMiddleware } from "@clerk/express";
 
-import { plaidRouter } from "./routes/plaid";
+import { plaidRouter, plaidWebhookRouter } from "./routes/plaid";
+import { workspacesRouter } from "./routes/workspaces";
+import { invitationsRouter } from "./routes/invitations";
+import { ownerRouter } from "./routes/owner";
 import { transactionsRouter } from "./routes/transactions";
 import { accountsRouter } from "./routes/accounts";
 import { budgetsRouter } from "./routes/budgets";
@@ -19,6 +22,8 @@ import { alertsRouter } from "./routes/alerts";
 import { groupsRouter } from "./routes/groups";
 import { reportsRouter } from "./routes/reports";
 import { COMMIT_PATH, importsRouter } from "./routes/imports";
+import { auditChanges } from "./middleware/audit";
+import { requireAuth, requireWorkspace } from "./middleware/auth";
 import { errorHandler } from "./middleware/errorHandler";
 import { devTokenRouter } from "./routes/devToken";
 
@@ -43,7 +48,7 @@ const parseJson = express.json({
 app.use((req, res, next) => (req.path === COMMIT_PATH ? next() : parseJson(req, res, next)));
 
 // Populates req.auth via getAuth() — does not block unauthenticated requests.
-// requireAuth middleware (per-route) is what actually enforces login.
+// requireAuth, below, is what actually enforces login.
 app.use(clerkMiddleware());
 
 // ── Routes ────────────────────────────────────────────────────────────────────
@@ -57,22 +62,39 @@ if (process.env.NODE_ENV === "development") {
   app.use("/dev-token", devTokenRouter);
 }
 
-app.use("/api/plaid", plaidRouter);
-app.use("/api/transactions", transactionsRouter);
-app.use("/api/accounts", accountsRouter);
-app.use("/api/budgets", budgetsRouter);
-app.use("/api/forecast", forecastRouter);
-app.use("/api/investments", investmentsRouter);
-app.use("/api/networth", networthRouter);
-app.use("/api/tax", taxRouter);
-app.use("/api/business", businessRouter);
-app.use("/api/insights", insightsRouter);
-app.use("/api/category-rules", categoryRulesRouter);
-app.use("/api/savings-goals", savingsGoalsRouter);
-app.use("/api/alerts", alertsRouter);
-app.use("/api/groups", groupsRouter);
-app.use("/api/reports", reportsRouter);
-app.use("/api/imports", importsRouter);
+app.use("/api/plaid/webhook", plaidWebhookRouter);
+
+// Everything below needs a signed-in user.
+app.use("/api", requireAuth);
+export const personalRoutes: [string, Router][] = [
+  ["/api/workspaces", workspacesRouter],
+  ["/api/invitations", invitationsRouter],
+];
+for (const [path, router] of personalRoutes) app.use(path, router);
+
+// Everything below also needs membership of a workspace, and a role that allows
+// the request; changes are recorded in the audit log.
+app.use("/api", requireWorkspace, auditChanges);
+export const workspaceRoutes: [string, Router][] = [
+  ["/api/workspace", ownerRouter],
+  ["/api/plaid", plaidRouter],
+  ["/api/transactions", transactionsRouter],
+  ["/api/accounts", accountsRouter],
+  ["/api/budgets", budgetsRouter],
+  ["/api/forecast", forecastRouter],
+  ["/api/investments", investmentsRouter],
+  ["/api/networth", networthRouter],
+  ["/api/tax", taxRouter],
+  ["/api/business", businessRouter],
+  ["/api/insights", insightsRouter],
+  ["/api/category-rules", categoryRulesRouter],
+  ["/api/savings-goals", savingsGoalsRouter],
+  ["/api/alerts", alertsRouter],
+  ["/api/groups", groupsRouter],
+  ["/api/reports", reportsRouter],
+  ["/api/imports", importsRouter],
+];
+for (const [path, router] of workspaceRoutes) app.use(path, router);
 
 // ── 404 handler ───────────────────────────────────────────────────────────────
 app.use((_req, res) => res.status(404).json({ error: "Not found." }));
