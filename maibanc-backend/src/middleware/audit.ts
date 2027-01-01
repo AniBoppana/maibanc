@@ -40,5 +40,9 @@ export function auditChanges(req: Request, res: Response, next: NextFunction) {
   next();
 }
 
+/** "FOOD_AND_DRINK" as "Food and drink"; names people typed stay as they are. */
+export const categoryName = (category: string) =>
+  /^[A-Z0-9_]+$/.test(category) ? category[0] + category.slice(1).toLowerCase().replace(/_/g, " ") : category;
+
 /** An amount, as summaries show it. */
 export const dollars = (n: number) => `${n < 0 ? "-" : ""}$${Math.abs(n).toFixed(2)}`;

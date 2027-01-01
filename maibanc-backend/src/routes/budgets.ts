@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
-import { audit, dollars } from "../middleware/audit";
+import { audit, categoryName, dollars } from "../middleware/audit";
 
 export const budgetsRouter = Router();
 
@@ -44,7 +44,7 @@ budgetsRouter.post("/", async (req, res) => {
     update: { amount: parsed.data.amount },
   });
 
-  audit(res, `Set the ${budget.category} budget to ${dollars(budget.amount)}`, budget.id);
+  audit(res, `Set the ${categoryName(budget.category)} budget to ${dollars(budget.amount)}`, budget.id);
   res.status(201).json({ budget });
 });
 
@@ -59,6 +59,6 @@ budgetsRouter.delete("/:id", async (req, res) => {
     return;
   }
   await prisma.budget.delete({ where: { id: req.params.id } });
-  audit(res, `Deleted the ${budget.category} budget of ${dollars(budget.amount)}`);
+  audit(res, `Deleted the ${categoryName(budget.category)} budget of ${dollars(budget.amount)}`);
   res.status(204).send();
 });

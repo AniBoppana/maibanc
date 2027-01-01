@@ -1,7 +1,7 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
-import { audit } from "../middleware/audit";
+import { audit, categoryName } from "../middleware/audit";
 
 export const categoryRulesRouter = Router();
 
@@ -52,7 +52,7 @@ categoryRulesRouter.post("/", async (req, res) => {
     data: { userCategory: parsed.data.category },
   });
 
-  audit(res, `Added a rule: "${rule.matchValue}" is ${rule.category}, applied to ${count} transactions`, rule.id);
+  audit(res, `Added a rule: "${rule.matchValue}" is ${categoryName(rule.category)}, applied to ${count} transactions`, rule.id);
   res.status(201).json({ rule, appliedTo: count });
 });
 
@@ -67,6 +67,6 @@ categoryRulesRouter.delete("/:id", async (req, res) => {
     return;
   }
   await prisma.categoryRule.delete({ where: { id: req.params.id } });
-  audit(res, `Deleted the rule: "${rule.matchValue}" is ${rule.category}`);
+  audit(res, `Deleted the rule: "${rule.matchValue}" is ${categoryName(rule.category)}`);
   res.status(204).send();
 });

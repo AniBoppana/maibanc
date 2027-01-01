@@ -1,7 +1,7 @@
 import { Router, type Request } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
-import { audit, dollars } from "../middleware/audit";
+import { audit, categoryName, dollars } from "../middleware/audit";
 import { decrypt } from "../services/encryption";
 import { syncAllItemsForWorkspace } from "../services/transactionSync";
 import { sumMoney, toCents } from "../services/money";
@@ -74,7 +74,7 @@ transactionsRouter.get("/", async (req, res) => {
       account: { item: { workspaceId: req.workspaceId } },
       ...(conditions.length > 0 ? { AND: conditions } : {}),
     },
-    orderBy: { date: "desc" },
+    orderBy: [{ date: "desc" }, { id: "desc" }],
     take: limit,
     ...(cursor ? { skip: 1, cursor: { id: cursor } } : {}),
     include: {
@@ -143,7 +143,7 @@ transactionsRouter.patch("/:id/tax-category", async (req, res) => {
     where: { id: req.params.id },
     data: { taxCategory: parsed.data.taxCategory },
   });
-  audit(res, `Tax tag of ${label(txn)}: ${txn.taxCategory ?? "none"} to ${updated.taxCategory ?? "none"}`);
+  audit(res, `Tax tag of ${label(txn)}: ${categoryName(txn.taxCategory ?? "none")} to ${categoryName(updated.taxCategory ?? "none")}`);
   res.json({ transaction: updated });
 });
 
@@ -205,7 +205,7 @@ transactionsRouter.patch("/:id/category", async (req, res) => {
 
   audit(
     res,
-    `Category of ${label(txn)}: ${txn.userCategory ?? txn.category ?? "none"} to ${updated.userCategory ?? updated.category ?? "none"}` +
+    `Category of ${label(txn)}: ${categoryName(txn.userCategory ?? txn.category ?? "none")} to ${categoryName(updated.userCategory ?? updated.category ?? "none")}` +
       (parsed.data.createRule && parsed.data.category ? `, with a rule applied to ${appliedTo} others` : "")
   );
   res.json({ transaction: updated, appliedTo });
@@ -297,7 +297,7 @@ transactionsRouter.post("/:id/split", async (req, res) => {
     where: { id: txn.id },
     include: { splits: true },
   });
-  audit(res, `Split ${label(txn)}: ${parsed.data.splits.map((s) => `${s.category} ${dollars(s.amount)}`).join(", ")}`);
+  audit(res, `Split ${label(txn)}: ${parsed.data.splits.map((s) => `${categoryName(s.category)} ${dollars(s.amount)}`).join(", ")}`);
   res.json({ transaction: withSplits });
 });
 

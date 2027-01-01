@@ -28,6 +28,22 @@ Tests: `npm test` runs the quick ones; `npm run test:db` also runs the API tests
 | `DATABASE_URL` | Your local PostgreSQL |
 | `ENCRYPTION_KEY` | Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 
+## Workspaces and roles
+
+All financial data belongs to a workspace. Everyone has a Personal one and can add businesses. A request is about the workspace named in its `X-Workspace-Id` header, or the Personal one without it.
+
+| Role | Can |
+|---|---|
+| `owner` | Do everything, including people, bank connections and the audit log |
+| `bookkeeper` | Read and change records |
+| `viewer` | Read |
+
+`src/middleware/auth.ts` checks membership and role in front of every `/api` route, and `src/middleware/audit.ts` records every change. A new route must be added to `test/access.test.ts`, which tries each one as an outsider, a viewer, a bookkeeper and an owner.
+
+## Money
+
+Amounts are exact decimals in the database and numbers in the app. Use `src/services/money.ts` to add and round them.
+
 ## API endpoints
 
 | Method | Path | Description |
@@ -38,6 +54,14 @@ Tests: `npm test` runs the quick ones; `npm run test:db` also runs the API tests
 | GET | /api/plaid/items | List connected bank items |
 | DELETE | /api/plaid/items/:id | Disconnect a bank, keeping its history (`?history=delete` removes it) |
 | POST | /api/plaid/webhook | Plaid webhook receiver |
+| GET, POST | /api/workspaces | List your workspaces, add a business |
+| PATCH | /api/workspace | Rename a business (owners) |
+| GET | /api/workspace/members | People and open invitations (owners) |
+| PATCH, DELETE | /api/workspace/members/:id | Change a role, remove someone (owners) |
+| POST | /api/workspace/invitations | Create an invitation link for one email address (owners) |
+| DELETE | /api/workspace/invitations/:id | Withdraw an invitation (owners) |
+| GET | /api/workspace/audit-log | Who changed what, and when (owners) |
+| POST | /api/invitations/lookup, /api/invitations/accept | For the person invited |
 | GET | /api/accounts | All accounts + net worth |
 | GET | /api/transactions | List transactions (filter: category, from, to, limit, cursor) |
 | GET | /api/transactions/categories | All distinct categories |
@@ -71,7 +95,8 @@ src/
   db/
     client.ts               Prisma client singleton
   middleware/
-    auth.ts                 Clerk session verification + user provisioning
+    auth.ts                 Sign-in, user provisioning, workspace and role checks
+    audit.ts                Audit log of every change
   routes/
     plaid.ts                Link token, public token exchange, webhook, item management
     transactions.ts         List, filter, monthly summary, manual sync
@@ -84,5 +109,5 @@ src/
     transactionSync.ts      Cursor-based incremental transaction sync
     forecastService.ts      Category trends, recurring detection, budget pacing, projections
 prisma/
-  schema.prisma             User, PlaidItem, Account, Transaction, Budget models
+  schema.prisma             All models
 ```

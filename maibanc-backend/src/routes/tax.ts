@@ -76,7 +76,7 @@ taxRouter.get("/export.csv", async (req, res) => {
       taxCategory: { not: null },
       date: yearRange(year),
     },
-    orderBy: { date: "asc" },
+    orderBy: [{ date: "asc" }, { id: "asc" }],
     include: { account: { select: { name: true } } },
   });
 

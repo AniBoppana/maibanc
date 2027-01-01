@@ -100,7 +100,7 @@ export async function balanceSheetReport(workspaceId: string, filter: ReportFilt
 export async function transactionDetailReport(workspaceId: string, filter: ReportFilter) {
   const transactions = await prisma.transaction.findMany({
     where: { account: accountScope(workspaceId, filter), ...dateScope(filter) },
-    orderBy: { date: "desc" },
+    orderBy: [{ date: "desc" }, { id: "desc" }],
     take: 1000,
     include: { account: { select: { id: true, name: true, nickname: true } } },
   });

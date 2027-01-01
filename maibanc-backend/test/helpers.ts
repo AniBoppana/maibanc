@@ -12,6 +12,7 @@ if (url) {
     DATABASE_URL: url,
     NODE_ENV: "development",
     CLERK_SECRET_KEY: "sk_test_dummy",
+    CLERK_API_URL: "http://127.0.0.1:1", // never the real sign-in service
     CLERK_PUBLISHABLE_KEY: `pk_test_${Buffer.from("example.clerk.accounts.dev$").toString("base64")}`,
     PLAID_CLIENT_ID: "x",
     PLAID_SECRET: "x",
