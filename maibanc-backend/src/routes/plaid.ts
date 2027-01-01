@@ -3,23 +3,28 @@ import { CountryCode, Products } from "plaid";
 import { plaidClient } from "../services/plaidClient";
 import { encrypt, decrypt } from "../services/encryption";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
+import { audit } from "../middleware/audit";
+import { requireOwner } from "../middleware/auth";
 import { syncTransactionsForItem } from "../services/transactionSync";
 import { disconnectKeepingHistory, saveLinkedAccounts } from "../services/bankConnections";
 import { syncInvestmentsForItem } from "../services/investmentsSync";
 import { verifyPlaidWebhook } from "../services/plaidWebhookVerify";
 
-
+/** Connecting and disconnecting banks is for owners; any member can see what is connected. */
 export const plaidRouter = Router();
+
+/** Called by Plaid itself, so it is mounted without signing in. */
+export const plaidWebhookRouter = Router();
 
 /**
  * POST /api/plaid/link-token
  * Creates a Link token so the client can open Plaid Link.
  */
-plaidRouter.post("/link-token", requireAuth, async (req, res) => {
+plaidRouter.post("/link-token", requireOwner, async (req, res) => {
+  audit(res, null);
   try {
     const response = await plaidClient.linkTokenCreate({
-      user: { client_user_id: req.userId! },
+      user: { client_user_id: req.userId },
       client_name: process.env.PLAID_CLIENT_NAME ?? "Personal Finance App",
       products: [Products.Transactions, Products.Investments],
       country_codes: [CountryCode.Us],
@@ -45,14 +50,15 @@ plaidRouter.post("/link-token", requireAuth, async (req, res) => {
  * existing access token instead of creating a new connection, so accounts,
  * transaction history, and IDs stay the same after the user reconnects.
  */
-plaidRouter.post("/link-token/update", requireAuth, async (req, res) => {
+plaidRouter.post("/link-token/update", requireOwner, async (req, res) => {
+  audit(res, null);
   const { itemId } = req.body as { itemId?: string };
   if (!itemId) {
     res.status(400).json({ error: "itemId is required." });
     return;
   }
 
-  const item = await prisma.plaidItem.findFirst({ where: { id: itemId, userId: req.userId! } });
+  const item = await prisma.plaidItem.findFirst({ where: { id: itemId, workspaceId: req.workspaceId } });
   if (!item) {
     res.status(404).json({ error: "Item not found." });
     return;
@@ -60,7 +66,7 @@ plaidRouter.post("/link-token/update", requireAuth, async (req, res) => {
 
   try {
     const response = await plaidClient.linkTokenCreate({
-      user: { client_user_id: req.userId! },
+      user: { client_user_id: req.userId },
       client_name: process.env.PLAID_CLIENT_NAME ?? "Personal Finance App",
       country_codes: [CountryCode.Us],
       language: "en",
@@ -81,7 +87,7 @@ plaidRouter.post("/link-token/update", requireAuth, async (req, res) => {
  * Exchanges the short-lived public token from Plaid Link for a permanent
  * access token, stores it encrypted, syncs accounts and initial transactions.
  */
-plaidRouter.post("/exchange-public-token", requireAuth, async (req, res) => {
+plaidRouter.post("/exchange-public-token", requireOwner, async (req, res) => {
   const { publicToken } = req.body as { publicToken?: string };
   if (!publicToken) {
     res.status(400).json({ error: "publicToken is required." });
@@ -107,7 +113,7 @@ plaidRouter.post("/exchange-public-token", requireAuth, async (req, res) => {
 
     const item = await prisma.plaidItem.create({
       data: {
-        userId: req.userId!,
+        workspaceId: req.workspaceId,
         plaidItemId,
         accessToken: encrypt(accessToken),
         institutionId,
@@ -116,7 +122,7 @@ plaidRouter.post("/exchange-public-token", requireAuth, async (req, res) => {
     });
 
     const accountsResp = await plaidClient.accountsGet({ access_token: accessToken });
-    await saveLinkedAccounts(req.userId!, item.id, institutionId, accountsResp.data.accounts);
+    await saveLinkedAccounts(req, item.id, institutionId, accountsResp.data.accounts);
 
     // A freshly linked real (non-sandbox) institution often hasn't finished
     // Plaid's own background historical pull yet — /transactions/sync can
@@ -137,6 +143,7 @@ plaidRouter.post("/exchange-public-token", requireAuth, async (req, res) => {
       console.error(`Initial investments sync failed for item ${item.id}:`, err?.response?.data ?? err);
     }
 
+    audit(res, `Connected ${institutionName ?? "a bank"} with ${accountsResp.data.accounts.length} accounts`, item.id);
     res.json({
       itemId: item.id,
       institutionName,
@@ -150,11 +157,11 @@ plaidRouter.post("/exchange-public-token", requireAuth, async (req, res) => {
 
 /**
  * GET /api/plaid/items
- * Lists all connected bank items for the signed-in user.
+ * Lists all connected bank items in the workspace.
  */
-plaidRouter.get("/items", requireAuth, async (req, res) => {
+plaidRouter.get("/items", async (req, res) => {
   const items = await prisma.plaidItem.findMany({
-    where: { userId: req.userId! },
+    where: { workspaceId: req.workspaceId },
     select: {
       id: true,
       institutionName: true,
@@ -184,9 +191,9 @@ plaidRouter.get("/items", requireAuth, async (req, res) => {
  * explicitly; for file imports and already disconnected banks, which have no
  * connection left to revoke, deletion is the only thing this can do.
  */
-plaidRouter.delete("/items/:id", requireAuth, async (req, res) => {
-  const item = await prisma.plaidItem.findUnique({ where: { id: req.params.id } });
-  if (!item || item.userId !== req.userId) {
+plaidRouter.delete("/items/:id", requireOwner, async (req, res) => {
+  const item = await prisma.plaidItem.findFirst({ where: { id: req.params.id, workspaceId: req.workspaceId } });
+  if (!item) {
     res.status(404).json({ error: "Item not found." });
     return;
   }
@@ -207,6 +214,8 @@ plaidRouter.delete("/items/:id", requireAuth, async (req, res) => {
   }
   if (deleteHistory) await prisma.plaidItem.delete({ where: { id: item.id } });
   else await disconnectKeepingHistory(item.id);
+  const bank = item.institutionName ?? "a bank";
+  audit(res, deleteHistory ? `Deleted ${bank} and all its history` : `Disconnected ${bank}, keeping its history`);
   res.status(204).send();
 });
 
@@ -216,8 +225,8 @@ plaidRouter.delete("/items/:id", requireAuth, async (req, res) => {
  * success, to clear the item's error state immediately rather than waiting
  * on the next webhook.
  */
-plaidRouter.post("/items/:id/reconnected", requireAuth, async (req, res) => {
-  const item = await prisma.plaidItem.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+plaidRouter.post("/items/:id/reconnected", requireOwner, async (req, res) => {
+  const item = await prisma.plaidItem.findFirst({ where: { id: req.params.id, workspaceId: req.workspaceId } });
   if (!item) {
     res.status(404).json({ error: "Item not found." });
     return;
@@ -226,6 +235,7 @@ plaidRouter.post("/items/:id/reconnected", requireAuth, async (req, res) => {
     where: { id: item.id },
     data: { status: "active", errorCode: null },
   });
+  audit(res, `Reconnected ${item.institutionName ?? "a bank"}`);
   res.status(204).send();
 });
 
@@ -235,7 +245,7 @@ plaidRouter.post("/items/:id/reconnected", requireAuth, async (req, res) => {
  * Verifies Plaid's signature (Plaid-Verification header) before trusting
  * the payload — see services/plaidWebhookVerify.ts.
  */
-plaidRouter.post("/webhook", async (req, res) => {
+plaidWebhookRouter.post("/", async (req, res) => {
   const verified = await verifyPlaidWebhook(req.header("Plaid-Verification"), req.rawBody);
   if (!verified) {
     res.status(401).json({ error: "Invalid webhook signature." });

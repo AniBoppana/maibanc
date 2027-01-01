@@ -1,7 +1,8 @@
 import { Router } from "express";
 import { z } from "zod";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
+import { audit } from "../middleware/audit";
+import { addMoney, round2, sumMoney } from "../services/money";
 import { getEffectiveCategoryAmounts } from "../services/effectiveCategories";
 
 export const groupsRouter = Router();
@@ -16,11 +17,11 @@ const bodySchema = z.object({
   members: z.array(memberSchema).min(1),
 });
 
-async function validateMembers(userId: string, members: { type: string; value: string }[]) {
+async function validateMembers(workspaceId: string, members: { type: string; value: string }[]) {
   const accountIds = members.filter((m) => m.type === "account").map((m) => m.value);
   if (accountIds.length === 0) return true;
   const owned = await prisma.account.count({
-    where: { id: { in: accountIds }, item: { userId } },
+    where: { id: { in: accountIds }, item: { workspaceId } },
   });
   return owned === accountIds.length;
 }
@@ -32,9 +33,9 @@ async function validateMembers(userId: string, members: { type: string; value: s
  * effective spend for the current month (the same window Budgets uses for
  * "spent so far"), since categories don't have a balance of their own.
  */
-groupsRouter.get("/", requireAuth, async (req, res) => {
-  const userId = req.userId!;
-  const groups = await prisma.groupedCategory.findMany({ where: { userId }, orderBy: { createdAt: "asc" } });
+groupsRouter.get("/", async (req, res) => {
+  const { workspaceId } = req;
+  const groups = await prisma.groupedCategory.findMany({ where: { workspaceId }, orderBy: { createdAt: "asc" } });
 
   const accountIds = new Set<string>();
   for (const g of groups) {
@@ -46,16 +47,16 @@ groupsRouter.get("/", requireAuth, async (req, res) => {
   const [accounts, monthSpend] = await Promise.all([
     accountIds.size > 0
       ? prisma.account.findMany({
-          where: { id: { in: Array.from(accountIds) } },
+          where: { id: { in: Array.from(accountIds) }, item: { workspaceId } },
           select: { id: true, name: true, nickname: true, currentBalance: true },
         })
       : Promise.resolve([]),
-    getEffectiveCategoryAmounts(userId, { gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1) }),
+    getEffectiveCategoryAmounts(workspaceId, { gte: new Date(new Date().getFullYear(), new Date().getMonth(), 1) }),
   ]);
   const accountById = new Map(accounts.map((a) => [a.id, a]));
   const spendByCategory = new Map<string, number>();
   for (const s of monthSpend) {
-    spendByCategory.set(s.category, (spendByCategory.get(s.category) ?? 0) + s.amount);
+    spendByCategory.set(s.category, addMoney(spendByCategory.get(s.category) ?? 0, s.amount));
   }
 
   const result = groups.map((g) => {
@@ -74,49 +75,50 @@ groupsRouter.get("/", requireAuth, async (req, res) => {
         type: "category" as const,
         value: m.value,
         label: m.value,
-        amount: Math.round((spendByCategory.get(m.value) ?? 0) * 100) / 100,
+        amount: round2(spendByCategory.get(m.value) ?? 0),
       };
     });
     return {
       id: g.id,
       name: g.name,
       items,
-      total: Math.round(items.reduce((sum, i) => sum + i.amount, 0) * 100) / 100,
+      total: sumMoney(items.map((i) => i.amount)),
     };
   });
 
   res.json({ groups: result });
 });
 
-groupsRouter.post("/", requireAuth, async (req, res) => {
+groupsRouter.post("/", async (req, res) => {
   const parsed = bodySchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
-  if (!(await validateMembers(req.userId!, parsed.data.members))) {
+  if (!(await validateMembers(req.workspaceId, parsed.data.members))) {
     res.status(404).json({ error: "One or more account members were not found." });
     return;
   }
 
   const group = await prisma.groupedCategory.create({
-    data: { userId: req.userId!, name: parsed.data.name, members: parsed.data.members },
+    data: { workspaceId: req.workspaceId, name: parsed.data.name, members: parsed.data.members },
   });
+  audit(res, `Added the category group "${group.name}"`, group.id);
   res.status(201).json({ group });
 });
 
-groupsRouter.patch("/:id", requireAuth, async (req, res) => {
+groupsRouter.patch("/:id", async (req, res) => {
   const parsed = bodySchema.partial().safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
     return;
   }
-  const existing = await prisma.groupedCategory.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+  const existing = await prisma.groupedCategory.findFirst({ where: { id: req.params.id, workspaceId: req.workspaceId } });
   if (!existing) {
     res.status(404).json({ error: "Group not found." });
     return;
   }
-  if (parsed.data.members && !(await validateMembers(req.userId!, parsed.data.members))) {
+  if (parsed.data.members && !(await validateMembers(req.workspaceId, parsed.data.members))) {
     res.status(404).json({ error: "One or more account members were not found." });
     return;
   }
@@ -128,15 +130,17 @@ groupsRouter.patch("/:id", requireAuth, async (req, res) => {
       ...(parsed.data.members ? { members: parsed.data.members } : {}),
     },
   });
+  audit(res, `Changed the category group "${group.name}"`);
   res.json({ group });
 });
 
-groupsRouter.delete("/:id", requireAuth, async (req, res) => {
-  const existing = await prisma.groupedCategory.findFirst({ where: { id: req.params.id, userId: req.userId! } });
+groupsRouter.delete("/:id", async (req, res) => {
+  const existing = await prisma.groupedCategory.findFirst({ where: { id: req.params.id, workspaceId: req.workspaceId } });
   if (!existing) {
     res.status(404).json({ error: "Group not found." });
     return;
   }
   await prisma.groupedCategory.delete({ where: { id: existing.id } });
+  audit(res, `Deleted the category group "${existing.name}"`);
   res.status(204).send();
 });

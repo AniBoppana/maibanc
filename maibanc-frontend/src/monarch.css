@@ -186,6 +186,11 @@
   background: var(--color-green);
 }
 
+.mc-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
 .mc-toggle::after {
   content: "";
   position: absolute;

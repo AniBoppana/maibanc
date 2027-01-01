@@ -8,23 +8,95 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
-// One row per Clerk user. The id IS the Clerk user id.
+// Money is exact: amounts keep four decimals, quantities and prices twelve.
+// src/db/client.ts hands both to the app as numbers.
+
+// One row per person. Everything in the app refers to `id`; `clerkId` is used
+// only to recognise who is signing in, so the sign-in provider can change.
 model User {
-  id        String   @id
+  id        String   @id @default(cuid())
+  clerkId   String   @unique
   email     String?
   createdAt DateTime @default(now())
 
+  personalWorkspace Workspace?
+  memberships       Membership[]
+  auditEntries      AuditEntry[]
+}
+
+// A separate set of books. Everyone has one Personal workspace, created with
+// their user; any other workspace is a business. All financial data belongs to
+// a workspace, and people reach it only through a Membership.
+model Workspace {
+  id                String   @id @default(cuid())
+  name              String
+  personalForUserId String?  @unique // set on a Personal workspace, null on a business
+  createdAt         DateTime @default(now())
+
+  personalFor       User?             @relation(fields: [personalForUserId], references: [id], onDelete: Cascade)
+  members           Membership[]
+  invitations       Invitation[]
+  auditEntries      AuditEntry[]
   items             PlaidItem[]
   budgets           Budget[]
   categoryRules     CategoryRule[]
   savingsGoals      SavingsGoal[]
   groupedCategories GroupedCategory[]
+  bills             Bill[]
+}
+
+model Membership {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  role        String // owner | bookkeeper | viewer
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([workspaceId, userId])
+  @@index([userId])
+}
+
+// An offer to join a workspace, usable once, only by someone who signs in with
+// this email address. The link's secret is stored as a hash.
+model Invitation {
+  id          String    @id @default(cuid())
+  workspaceId String
+  email       String
+  role        String
+  tokenHash   String    @unique
+  expiresAt   DateTime
+  acceptedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+
+  @@index([workspaceId])
+}
+
+// Who changed what, and when. Written by middleware/audit.ts; never edited.
+model AuditEntry {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String?
+  action      String // method and route, e.g. "DELETE /api/budgets/:id"
+  summary     String // the same in words
+  targetId    String?
+  createdAt   DateTime @default(now())
+
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User?     @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, createdAt])
 }
 
 // One row per bank/institution login connected via Plaid Link.
 model PlaidItem {
   id              String   @id @default(cuid())
-  userId          String
+  workspaceId     String
+  userId          String? // unused; kept so the release before workspaces can still run
   plaidItemId     String   @unique
   accessToken     String
   cursor          String?
@@ -39,15 +111,17 @@ model PlaidItem {
   createdAt       DateTime @default(now())
   updatedAt       DateTime @updatedAt
 
-  user     User      @relation(fields: [userId], references: [id], onDelete: Cascade)
-  accounts Account[]
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  accounts  Account[]
 
-  @@index([userId])
+  @@index([workspaceId])
 }
 
+// type: depository | credit | investment | loan (the bank's words), or asset for
+// a home, vehicle or other possession whose value is kept by hand.
 model Account {
-  id               String  @id @default(cuid())
-  plaidAccountId   String  @unique
+  id               String   @id @default(cuid())
+  plaidAccountId   String   @unique
   itemId           String
   name             String
   nickname         String?
@@ -55,17 +129,20 @@ model Account {
   type             String
   subtype          String?
   mask             String?
-  currentBalance   Float?
-  availableBalance Float?
-  isoCurrencyCode  String? @default("USD")
-  isBusiness       Boolean @default(false)
+  currentBalance   Decimal? @db.Decimal(19, 4)
+  availableBalance Decimal? @db.Decimal(19, 4)
+  isoCurrencyCode  String?  @default("USD")
+  isBusiness       Boolean  @default(false)
 
-  item                    PlaidItem         @relation(fields: [itemId], references: [id], onDelete: Cascade)
-  transactions            Transaction[]
-  reassignedTransactions  Transaction[]     @relation("ReassignedAccount")
-  holdings                Holding[]
-  snapshots               BalanceSnapshot[]
-  savingsGoals            SavingsGoal[]
+  item                   PlaidItem         @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  transactions           Transaction[]
+  reassignedTransactions Transaction[]     @relation("ReassignedAccount")
+  holdings               Holding[]
+  snapshots              BalanceSnapshot[]
+  savingsGoals           SavingsGoal[]
+  reconciliations        Reconciliation[]
+  bills                  Bill[]
+  debtTerms              DebtTerms?
 
   @@index([itemId])
 }
@@ -79,7 +156,7 @@ model BalanceSnapshot {
   id        String   @id @default(cuid())
   accountId String
   date      DateTime @db.Date
-  balance   Float
+  balance   Decimal  @db.Decimal(19, 4)
   createdAt DateTime @default(now())
 
   account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
@@ -95,7 +172,7 @@ model Security {
   tickerSymbol    String?
   name            String?
   type            String? // equity | etf | mutual fund | cash | cryptocurrency | fixed income | derivative | other
-  closePrice      Float?
+  closePrice      Decimal? @db.Decimal(30, 12)
   isoCurrencyCode String?  @default("USD")
   updatedAt       DateTime @updatedAt
 
@@ -107,10 +184,10 @@ model Holding {
   id               String   @id @default(cuid())
   accountId        String
   securityId       String
-  quantity         Float
-  costBasis        Float?
-  institutionValue Float
-  institutionPrice Float
+  quantity         Decimal  @db.Decimal(30, 12)
+  costBasis        Decimal? @db.Decimal(19, 4)
+  institutionValue Decimal  @db.Decimal(19, 4)
+  institutionPrice Decimal  @db.Decimal(30, 12)
   isoCurrencyCode  String?  @default("USD")
   updatedAt        DateTime @updatedAt
 
@@ -125,7 +202,7 @@ model Transaction {
   id                  String   @id @default(cuid())
   plaidTransactionId  String   @unique
   accountId           String
-  amount              Float
+  amount              Decimal  @db.Decimal(19, 4)
   isoCurrencyCode     String?  @default("USD")
   date                DateTime
   name                String
@@ -138,27 +215,31 @@ model Transaction {
   // expense accidentally charged to a personal card) — bookkeeping-only, never touches the real
   // Plaid account/transaction, but is what Business P&L and per-account views should attribute it to.
   pending             Boolean  @default(false)
+  tags                String[] @default([])
+  reconciliationId    String? // the statement this was ticked off against
   createdAt           DateTime @default(now())
 
-  account            Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
-  reassignedAccount  Account?           @relation("ReassignedAccount", fields: [reassignedAccountId], references: [id], onDelete: SetNull)
-  splits             TransactionSplit[]
+  account           Account            @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  reassignedAccount Account?           @relation("ReassignedAccount", fields: [reassignedAccountId], references: [id], onDelete: SetNull)
+  splits            TransactionSplit[]
+  reconciliation    Reconciliation?    @relation(fields: [reconciliationId], references: [id], onDelete: SetNull)
 
   @@index([accountId])
   @@index([date])
   @@index([category])
   @@index([taxCategory])
   @@index([reassignedAccountId])
+  @@index([reconciliationId])
 }
 
 // When present for a transaction, its amount is spread across these
 // category allocations instead of counted once under the transaction's
 // own category (e.g. one Costco run split between Food and Household).
 model TransactionSplit {
-  id            String @id @default(cuid())
+  id            String  @id @default(cuid())
   transactionId String
   category      String
-  amount        Float
+  amount        Decimal @db.Decimal(19, 4)
 
   transaction Transaction @relation(fields: [transactionId], references: [id], onDelete: Cascade)
 
@@ -169,15 +250,16 @@ model TransactionSplit {
 // transaction's merchant/name (case-insensitive substring) whenever a new
 // transaction is synced from Plaid.
 model CategoryRule {
-  id         String   @id @default(cuid())
-  userId     String
-  matchValue String // substring matched against merchantName/name, case-insensitive
-  category   String
-  createdAt  DateTime @default(now())
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String? // unused; kept so the release before workspaces can still run
+  matchValue  String // substring matched against merchantName/name, case-insensitive
+  category    String
+  createdAt   DateTime @default(now())
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([workspaceId])
 }
 
 // A savings target. If linkedAccountId is set, progress is the linked
@@ -185,19 +267,20 @@ model CategoryRule {
 // currentAmount (e.g. for a goal with no single dedicated account).
 model SavingsGoal {
   id              String    @id @default(cuid())
-  userId          String
+  workspaceId     String
+  userId          String? // unused; kept so the release before workspaces can still run
   name            String
-  targetAmount    Float
+  targetAmount    Decimal   @db.Decimal(19, 4)
   targetDate      DateTime?
   linkedAccountId String?
-  currentAmount   Float     @default(0)
+  currentAmount   Decimal   @default(0) @db.Decimal(19, 4)
   createdAt       DateTime  @default(now())
   updatedAt       DateTime  @updatedAt
 
-  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  linkedAccount Account? @relation(fields: [linkedAccountId], references: [id], onDelete: SetNull)
+  workspace     Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  linkedAccount Account?  @relation(fields: [linkedAccountId], references: [id], onDelete: SetNull)
 
-  @@index([userId])
+  @@index([workspaceId])
 }
 
 // A user-defined rollup of categories and/or accounts under one label —
@@ -207,28 +290,104 @@ model SavingsGoal {
 // than a join table since members mix two different kinds of reference
 // and the list is small and always read/written as a whole.
 model GroupedCategory {
-  id        String   @id @default(cuid())
-  userId    String
-  name      String
-  members   Json
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String? // unused; kept so the release before workspaces can still run
+  name        String
+  members     Json
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  @@index([userId])
+  @@index([workspaceId])
 }
 
+// With rollover, whatever is left (or overspent) each month is carried into the
+// next. The carry is worked out from transactions since rolloverFrom, on top of
+// carryIn, which holds what was carried before the amount last changed.
 model Budget {
-  id        String   @id @default(cuid())
-  userId    String
-  category  String
-  amount    Float
-  period    String   @default("monthly")
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
+  id           String    @id @default(cuid())
+  workspaceId  String
+  userId       String? // unused; kept so the release before workspaces can still run
+  category     String
+  amount       Decimal   @db.Decimal(19, 4)
+  period       String    @default("monthly")
+  rollover     Boolean   @default(false)
+  rolloverFrom DateTime? @db.Date // first day of a month
+  carryIn      Decimal   @default(0) @db.Decimal(19, 4)
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
 
-  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, category, period])
+  @@unique([workspaceId, category, period])
+  @@unique([userId, category, period]) // goes with userId
+}
+
+// Something to pay on a schedule. Due dates count from firstDue, so a bill due
+// on the 31st returns to the 31st after a shorter month.
+model Bill {
+  id          String    @id @default(cuid())
+  workspaceId String
+  accountId   String? // paid from
+  name        String
+  amount      Decimal   @db.Decimal(19, 4)
+  category    String?
+  frequency   String // once | weekly | biweekly | monthly | quarterly | yearly
+  firstDue    DateTime  @db.Date
+  nextDue     DateTime? @db.Date // null once a one-time bill is settled
+  remindDays  Int       @default(3)
+  createdAt   DateTime  @default(now())
+
+  workspace Workspace     @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  account   Account?      @relation(fields: [accountId], references: [id], onDelete: SetNull)
+  payments  BillPayment[]
+
+  @@index([workspaceId])
+}
+
+// One settled due date: paid, or skipped (no paidOn).
+model BillPayment {
+  id        String    @id @default(cuid())
+  billId    String
+  dueDate   DateTime  @db.Date
+  paidOn    DateTime? @db.Date
+  amount    Decimal   @db.Decimal(19, 4)
+  createdAt DateTime  @default(now())
+
+  bill Bill @relation(fields: [billId], references: [id], onDelete: Cascade)
+
+  @@unique([billId, dueDate])
+}
+
+// Checking an account against a bank statement. Open until completedAt is set,
+// which needs the ticked transactions to explain the statement exactly.
+model Reconciliation {
+  id             String    @id @default(cuid())
+  accountId      String
+  statementDate  DateTime  @db.Date
+  openingBalance Decimal   @db.Decimal(19, 4)
+  closingBalance Decimal   @db.Decimal(19, 4)
+  completedAt    DateTime?
+  createdAt      DateTime  @default(now())
+
+  account      Account       @relation(fields: [accountId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@index([accountId])
+}
+
+// What a credit card or loan costs. The last three are for loans with a fixed
+// schedule, and are all set or all empty.
+model DebtTerms {
+  id               String    @id @default(cuid())
+  accountId        String    @unique
+  annualRate       Decimal   @db.Decimal(7, 4) // percent, e.g. 6.25
+  minimumPayment   Decimal   @db.Decimal(19, 4) // each month
+  originalAmount   Decimal?  @db.Decimal(19, 4)
+  termMonths       Int?
+  firstPaymentDate DateTime? @db.Date
+
+  account Account @relation(fields: [accountId], references: [id], onDelete: Cascade)
 }

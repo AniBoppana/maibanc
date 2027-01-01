@@ -3,9 +3,10 @@ import { json, Router } from "express";
 import multer from "multer";
 import { z } from "zod";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
+import { audit } from "../middleware/audit";
+import { moneyInput } from "../services/money";
 import { ruleMatcher } from "../services/categoryRules";
-import { encrypt } from "../services/encryption";
+import { ensureManualItem } from "../services/accounts";
 import {
   applyMapping,
   detectFormat,
@@ -32,7 +33,8 @@ const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 4 *
  * vary too much to guess blindly); OFX/QFX/QIF are unambiguous formats and
  * come back with transactions already normalized.
  */
-importsRouter.post("/preview", requireAuth, upload.single("file"), async (req, res) => {
+importsRouter.post("/preview", upload.single("file"), async (req, res) => {
+  audit(res, null); // nothing is saved yet
   if (!req.file) {
     res.status(400).json({ error: "No file uploaded." });
     return;
@@ -110,7 +112,7 @@ const commitSchema = z.object({
       z.object({
         date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).refine((d) => !Number.isNaN(Date.parse(d))),
         name: z.string(),
-        amount: z.number().finite(),
+        amount: moneyInput,
         externalId: z.string().optional(),
       })
     )
@@ -118,29 +120,11 @@ const commitSchema = z.object({
   applyTaxCategory: z.string().nullable().optional(),
 });
 
-/** Every manually-imported account hangs off one placeholder "item" per user — see services/importService.ts header note. */
-async function ensureManualItem(userId: string) {
-  const existing = await prisma.plaidItem.findUnique({ where: { plaidItemId: `manual-${userId}` } });
-  if (existing) return existing;
-  return prisma.plaidItem.create({
-    data: {
-      userId,
-      plaidItemId: `manual-${userId}`,
-      accessToken: encrypt("manual-import-placeholder"),
-      institutionName: "Manually Imported",
-      // Deliberately not "active": excludes this item from every Plaid sync
-      // loop (transactions, investments), which all filter on status ===
-      // "active" — there's no real access token here to sync with.
-      status: "manual",
-    },
-  });
-}
-
 // server.ts leaves this path to its own parser: a year of statement rows is far
 // over the 100 KB default, and only signed-in users should get the larger limit.
 export const COMMIT_PATH = "/api/imports/commit";
 
-importsRouter.post("/commit", requireAuth, json({ limit: "6mb" }), async (req, res) => {
+importsRouter.post("/commit", json({ limit: "6mb" }), async (req, res) => {
   const parsed = commitSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -163,7 +147,7 @@ importsRouter.post("/commit", requireAuth, json({ limit: "6mb" }), async (req, r
 
   let manualItemId: string | null = null;
   if (!accountId && newAccount) {
-    manualItemId = (await ensureManualItem(req.userId!)).id;
+    manualItemId = (await ensureManualItem(req.workspaceId)).id;
     // Importing the same file into a second "new" account would sidestep duplicate detection.
     const sameName = await prisma.account.findFirst({ where: { itemId: manualItemId, name: newAccount.name } });
     if (sameName) {
@@ -174,7 +158,7 @@ importsRouter.post("/commit", requireAuth, json({ limit: "6mb" }), async (req, r
     }
   } else {
     const account = await prisma.account.findFirst({
-      where: { id: accountId, item: { userId: req.userId! } },
+      where: { id: accountId, item: { workspaceId: req.workspaceId } },
     });
     if (!account) {
       res.status(404).json({ error: "Target account not found." });
@@ -184,7 +168,7 @@ importsRouter.post("/commit", requireAuth, json({ limit: "6mb" }), async (req, r
 
   const dates = transactions.map((t) => t.date).sort();
   const incoming = transactions;
-  const matchRule = ruleMatcher(await prisma.categoryRule.findMany({ where: { userId: req.userId! } }));
+  const matchRule = ruleMatcher(await prisma.categoryRule.findMany({ where: { workspaceId: req.workspaceId } }));
 
   // One database transaction, so a failure part-way leaves neither an empty account nor half a statement.
   const result = await prisma.$transaction(
@@ -198,7 +182,7 @@ importsRouter.post("/commit", requireAuth, json({ limit: "6mb" }), async (req, r
               itemId: manualItemId!,
               name: newAccount!.name,
               type: newAccount!.type,
-              isBusiness: newAccount!.isBusiness ?? false,
+              isBusiness: req.isBusinessWorkspace || (newAccount!.isBusiness ?? false),
             },
           })
         ).id;
@@ -234,5 +218,7 @@ importsRouter.post("/commit", requireAuth, json({ limit: "6mb" }), async (req, r
     { timeout: 30_000 }
   );
 
+  const target = await prisma.account.findUniqueOrThrow({ where: { id: result.accountId } });
+  audit(res, `Imported ${result.imported} transactions into ${target.nickname ?? target.name}`, target.id);
   res.status(201).json({ ...result, skipped: (rows && !parsed.data.transactions ? rows.length : incoming.length) - incoming.length });
 });

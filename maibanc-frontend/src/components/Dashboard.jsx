@@ -46,6 +46,7 @@ const TYPE_LABELS = {
   credit: 'Credit Cards',
   investment: 'Investments',
   loan: 'Loans',
+  asset: 'Property & Assets',
 };
 
 export default function Dashboard() {

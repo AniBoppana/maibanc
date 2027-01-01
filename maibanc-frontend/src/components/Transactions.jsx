@@ -1,7 +1,12 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
-import api from '../api';
+import api, { describeError } from '../api';
 import { Fragment, useEffect, useState } from 'react';
 import { formatCategory } from '../format';
+import { useWorkspace } from '../workspace';
+import { Field } from './Form';
+import { useTags } from '../useTags';
+import { EditableTags, TagSelect, TagsPanel } from './Tags';
+import TransactionForm from './TransactionForm';
 
 const TAX_CATEGORIES = [
   { value: '', label: 'No tax tag' },
@@ -43,7 +48,7 @@ function accountLabel(a) {
   return a.nickname ?? a.name;
 }
 
-function EditableCategory({ txn, knownCategories, onSave }) {
+function EditableCategory({ txn, knownCategories, onSave, disabled }) {
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState('select');
   const [value, setValue] = useState('');
@@ -56,6 +61,14 @@ function EditableCategory({ txn, knownCategories, onSave }) {
 
   if (txn.splits?.length > 0) {
     return <span className="font-body text-[12px] text-charcoal-soft">Split ({txn.splits.length})</span>;
+  }
+
+  if (disabled) {
+    return (
+      <span className="font-body text-[12px] text-charcoal-soft">
+        {effective ? formatCategory(effective) : 'Uncategorized'}
+      </span>
+    );
   }
 
   const startEditing = () => {
@@ -220,6 +233,7 @@ function SplitEditor({ txn, onSave, onCancel }) {
 }
 
 function RulesPanel() {
+  const { canEdit } = useWorkspace();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
 
@@ -246,12 +260,12 @@ function RulesPanel() {
                 <span className="font-body text-charcoal-soft">
                   "{rule.matchValue}" → <span className="font-semibold text-charcoal">{formatCategory(rule.category)}</span>
                 </span>
-                <button
+                {canEdit && <button
                   onClick={() => deleteRule.mutate(rule.id)}
                   className="font-body text-[11.5px] font-semibold text-negative hover:underline"
                 >
                   Remove
-                </button>
+                </button>}
               </div>
             ))
           ) : (
@@ -267,6 +281,7 @@ function RulesPanel() {
 
 export default function Transactions({ params } = {}) {
   const queryClient = useQueryClient();
+  const { canEdit } = useWorkspace();
   const [category, setCategory] = useState('');
   // Arriving from a calendar day click (see Forecast.jsx) pre-fills a
   // single-day range; otherwise this page opens unfiltered as usual.
@@ -274,7 +289,12 @@ export default function Transactions({ params } = {}) {
   const [toDate, setToDate] = useState(params?.date ?? '');
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
+  const [tag, setTag] = useState('');
+  const tags = useTags();
+  const [adding, setAdding] = useState(false);
   const [splittingId, setSplittingId] = useState(null);
+  const [editingId, setEditingId] = useState(null);
+  const [deletingId, setDeletingId] = useState(null);
   const [error, setError] = useState(null);
 
   // Debounced so typing doesn't fire a request per keystroke.
@@ -294,19 +314,21 @@ export default function Transactions({ params } = {}) {
   });
 
   const { data: transactions, isLoading } = useQuery({
-    queryKey: ['transactions', category, fromDate, toDate, search],
+    queryKey: ['transactions', category, fromDate, toDate, search, tag],
     queryFn: async () => {
       const params = new URLSearchParams();
       if (category) params.append('category', category);
       if (fromDate) params.append('from', fromDate);
       if (toDate) params.append('to', toDate);
       if (search) params.append('search', search);
+      if (tag) params.append('tag', tag);
       params.append('limit', '150');
       return (await api.get(`/api/transactions?${params.toString()}`)).data?.transactions || [];
     },
   });
 
   const invalidateAll = () => {
+    for (const key of ['accounts', 'budgets', 'reports', 'debts']) queryClient.invalidateQueries({ queryKey: [key] });
     queryClient.invalidateQueries({ queryKey: ['transactions'] });
     queryClient.invalidateQueries({ queryKey: ['categories'] });
     queryClient.invalidateQueries({ queryKey: ['forecast'] });
@@ -340,6 +362,21 @@ export default function Transactions({ params } = {}) {
     onSettled: invalidateAll,
   });
 
+  const tagsMutation = useMutation({
+    mutationFn: async ({ id, tags: next }) => api.patch(`/api/transactions/${id}/tags`, { tags: next }),
+    onError: (err) => setError(describeError(err, 'Could not save the tags.')),
+    onSettled: invalidateAll,
+  });
+
+  const deleteMutation = useMutation({
+    mutationFn: async (id) => api.delete(`/api/transactions/${id}`),
+    onError: (err) => setError(describeError(err, 'Could not delete the transaction.')),
+    onSettled: () => {
+      setDeletingId(null);
+      invalidateAll();
+    },
+  });
+
   const unsplitMutation = useMutation({
     mutationFn: async (id) => api.delete(`/api/transactions/${id}/split`),
     onSettled: invalidateAll,
@@ -354,14 +391,30 @@ export default function Transactions({ params } = {}) {
     <div className="p-10">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="font-display text-2xl font-bold text-charcoal">Transactions</h1>
-        <button
-          onClick={() => syncMutation.mutate()}
-          disabled={syncMutation.isPending}
-          className="mc-btn-secondary text-[12.5px] disabled:opacity-50"
-        >
-          {syncMutation.isPending ? 'Syncing…' : 'Sync now'}
-        </button>
+        {canEdit && <div className="flex gap-3">
+          <button
+            onClick={() => syncMutation.mutate()}
+            disabled={syncMutation.isPending}
+            className="mc-btn-secondary text-[12.5px] disabled:opacity-50"
+          >
+            {syncMutation.isPending ? 'Syncing…' : 'Sync now'}
+          </button>
+          {!adding && <button onClick={() => setAdding(true)} className="mc-btn-primary text-[12.5px]">
+            Add Transaction
+          </button>}
+        </div>}
       </div>
+
+      {adding && (
+        <TransactionForm
+          accounts={(accounts?.accounts ?? []).filter((a) => a.type !== 'asset')}
+          onCancel={() => setAdding(false)}
+          onDone={() => {
+            setAdding(false);
+            invalidateAll();
+          }}
+        />
+      )}
 
       {syncMutation.isSuccess && (
         <p className="mb-4 font-body text-[12px] text-charcoal-soft">
@@ -370,7 +423,7 @@ export default function Transactions({ params } = {}) {
         </p>
       )}
 
-      <div className="mc-card mb-6 grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-4">
+      <div className="mc-card mb-6 grid grid-cols-1 gap-4 p-5 sm:grid-cols-2 lg:grid-cols-5">
         <label className="block">
           <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Search
@@ -408,6 +461,9 @@ export default function Transactions({ params } = {}) {
           </span>
           <input type="date" value={toDate} onChange={(e) => setToDate(e.target.value)} className="mc-input w-full" />
         </label>
+        <Field label="Tag">
+          <TagSelect value={tag} onChange={setTag} tags={tags} />
+        </Field>
       </div>
 
       {error && (
@@ -472,10 +528,16 @@ export default function Transactions({ params } = {}) {
                     <td className="align-top">
                       <div className="font-body text-[12px] text-charcoal">{txn.name}</div>
                       <div className="font-body text-[10.5px] text-charcoal-soft">{accountLabel(txn.account)}</div>
+                      <EditableTags
+                        tags={txn.tags ?? []}
+                        disabled={!canEdit}
+                        onSave={(next) => tagsMutation.mutate({ id: txn.id, tags: next })}
+                      />
                     </td>
                     <td className="align-top">
                       <EditableCategory
                         txn={txn}
+                        disabled={!canEdit}
                         knownCategories={categories}
                         onSave={(cat, createRule) => categoryMutation.mutate({ id: txn.id, category: cat, createRule })}
                       />
@@ -483,6 +545,7 @@ export default function Transactions({ params } = {}) {
                     <td className="align-top">
                       <select
                         value={txn.taxCategory ?? ''}
+                        disabled={!canEdit}
                         onChange={(e) => tagMutation.mutate({ id: txn.id, taxCategory: e.target.value })}
                         className="mc-select w-full py-1 text-[11.5px]"
                       >
@@ -496,6 +559,7 @@ export default function Transactions({ params } = {}) {
                     <td className="align-top">
                       <select
                         value={txn.reassignedAccountId ?? ''}
+                        disabled={!canEdit}
                         onChange={(e) => reassignMutation.mutate({ id: txn.id, reassignedAccountId: e.target.value || null })}
                         className="mc-select w-full py-1 text-[11.5px]"
                       >
@@ -517,7 +581,7 @@ export default function Transactions({ params } = {}) {
                       {money(txn.amount)}
                     </td>
                     <td className="align-top text-right">
-                      {txn.splits?.length > 0 ? (
+                      {!canEdit ? null : txn.splits?.length > 0 ? (
                         <button
                           onClick={() => unsplitMutation.mutate(txn.id)}
                           className="font-body text-[11px] font-semibold text-negative hover:underline"
@@ -532,8 +596,41 @@ export default function Transactions({ params } = {}) {
                           Split
                         </button>
                       )}
+                      {/* Only the bank can change what it reported, and a reconciled statement must keep adding up. */}
+                      {canEdit && txn.isManual && !txn.isReconciled && (
+                        <div className="mt-1 flex flex-col items-end gap-1">
+                          <button
+                            onClick={() => setEditingId(editingId === txn.id ? null : txn.id)}
+                            className="font-body text-[11px] font-semibold text-charcoal hover:underline"
+                          >
+                            Edit
+                          </button>
+                          <button
+                            onClick={() => (deletingId === txn.id ? deleteMutation.mutate(txn.id) : setDeletingId(txn.id))}
+                            disabled={deleteMutation.isPending}
+                            className="font-body text-[11px] font-semibold text-negative hover:underline"
+                          >
+                            {deletingId === txn.id ? 'Confirm delete' : 'Delete'}
+                          </button>
+                        </div>
+                      )}
+                      {txn.isReconciled && <div className="mt-1 font-body text-[10.5px] text-green">Reconciled</div>}
                     </td>
                   </tr>
+                  {editingId === txn.id && (
+                    <tr>
+                      <td colSpan={7}>
+                        <TransactionForm
+                          txn={txn}
+                          onCancel={() => setEditingId(null)}
+                          onDone={() => {
+                            setEditingId(null);
+                            invalidateAll();
+                          }}
+                        />
+                      </td>
+                    </tr>
+                  )}
                   {splittingId === txn.id && (
                     <tr>
                       <td colSpan={7}>
@@ -560,6 +657,13 @@ export default function Transactions({ params } = {}) {
       </div>
 
       <div className="mt-6">
+        <TagsPanel
+          tags={tags}
+          onChanged={() => {
+            setTag('');
+            invalidateAll();
+          }}
+        />
         <RulesPanel />
       </div>
 

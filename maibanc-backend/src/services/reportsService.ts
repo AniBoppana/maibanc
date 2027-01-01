@@ -1,19 +1,23 @@
 import { prisma } from "../db/client";
-import { businessEntries, loadLedger, monthlyTotals, round2, sumAmounts, totals, totalsByCategory } from "./ledger";
+import { ASSET_TYPES, LIABILITY_TYPES, netWorthOf } from "./accounts";
+import { businessEntries, loadLedger, monthlyTotals, sumAmounts, totals, totalsByCategory } from "./ledger";
+import { addMoney, round2 } from "./money";
 import { estimateAnnualTax } from "./taxConstants";
 
-export type ReportFilter = { from?: Date; to?: Date; accountIds?: string[] };
+export type ReportFilter = { from?: Date; to?: Date; accountIds?: string[]; tag?: string };
 
-function accountScope(userId: string, filter: ReportFilter) {
+function accountScope(workspaceId: string, filter: ReportFilter) {
   return {
-    item: { userId },
+    item: { workspaceId },
     ...(filter.accountIds && filter.accountIds.length > 0 ? { id: { in: filter.accountIds } } : {}),
   };
 }
 
-function dateScope(filter: ReportFilter) {
-  if (!filter.from && !filter.to) return {};
+function dateAndTagScope(filter: ReportFilter) {
+  const tag = filter.tag ? { tags: { has: filter.tag } } : {};
+  if (!filter.from && !filter.to) return tag;
   return {
+    ...tag,
     date: {
       ...(filter.from ? { gte: filter.from } : {}),
       ...(filter.to ? { lte: filter.to } : {}),
@@ -28,8 +32,8 @@ function monthsBetween(from?: Date, to?: Date): number {
 }
 
 /** Cash Flow: income vs. expenses per month over the range. Transfers are reported separately, never as either. */
-export async function cashFlowReport(userId: string, filter: ReportFilter) {
-  const entries = await loadLedger(userId, filter);
+export async function cashFlowReport(workspaceId: string, filter: ReportFilter) {
+  const entries = await loadLedger(workspaceId, filter);
   const { income, expenses, net } = totals(entries);
   return {
     monthly: monthlyTotals(entries),
@@ -41,8 +45,8 @@ export async function cashFlowReport(userId: string, filter: ReportFilter) {
 }
 
 /** Income & Expense by Category: itemized totals, income and expense kept separate. */
-export async function incomeExpenseReport(userId: string, filter: ReportFilter) {
-  const entries = await loadLedger(userId, filter);
+export async function incomeExpenseReport(workspaceId: string, filter: ReportFilter) {
+  const entries = await loadLedger(workspaceId, filter);
   const itemize = (kind: "spend" | "income", sign: 1 | -1) =>
     totalsByCategory(entries.filter((e) => e.kind === kind))
       .map(({ category, amount }) => ({ category, total: sign * amount || 0 }))
@@ -57,8 +61,8 @@ export async function incomeExpenseReport(userId: string, filter: ReportFilter) 
 }
 
 /** Spending by Category, net of refunds. Percentages are of the categories with net spending. */
-export async function spendingByCategoryReport(userId: string, filter: ReportFilter) {
-  const spend = (await loadLedger(userId, filter)).filter((e) => e.kind === "spend");
+export async function spendingByCategoryReport(workspaceId: string, filter: ReportFilter) {
+  const spend = (await loadLedger(workspaceId, filter)).filter((e) => e.kind === "spend");
   const categories = totalsByCategory(spend);
   const positive = sumAmounts(categories.filter((c) => c.amount > 0));
   return {
@@ -75,31 +79,28 @@ export async function spendingByCategoryReport(userId: string, filter: ReportFil
  * historical balances via daily snapshots (see Net Worth), not a fully
  * reconstructable point-in-time balance sheet for an arbitrary past date.
  */
-export async function balanceSheetReport(userId: string, filter: ReportFilter) {
+export async function balanceSheetReport(workspaceId: string, filter: ReportFilter) {
   const accounts = await prisma.account.findMany({
-    where: accountScope(userId, filter),
+    where: accountScope(workspaceId, filter),
     select: { id: true, name: true, nickname: true, type: true, subtype: true, currentBalance: true },
   });
 
-  const assets = accounts.filter((a) => ["depository", "investment"].includes(a.type));
-  const liabilities = accounts.filter((a) => ["credit", "loan"].includes(a.type));
-  const sum = (list: typeof accounts) => list.reduce((s, a) => s + (a.currentBalance ?? 0), 0);
+  const assets = accounts.filter((a) => ASSET_TYPES.includes(a.type));
+  const liabilities = accounts.filter((a) => LIABILITY_TYPES.includes(a.type));
 
   return {
     asOf: new Date().toISOString().slice(0, 10),
     assets: assets.map((a) => ({ id: a.id, name: a.nickname ?? a.name, subtype: a.subtype, balance: a.currentBalance ?? 0 })),
     liabilities: liabilities.map((a) => ({ id: a.id, name: a.nickname ?? a.name, subtype: a.subtype, balance: a.currentBalance ?? 0 })),
-    totalAssets: Math.round(sum(assets) * 100) / 100,
-    totalLiabilities: Math.round(sum(liabilities) * 100) / 100,
-    netWorth: Math.round((sum(assets) - sum(liabilities)) * 100) / 100,
+    ...netWorthOf(accounts),
   };
 }
 
 /** Transaction Detail: the raw filtered ledger, newest first. */
-export async function transactionDetailReport(userId: string, filter: ReportFilter) {
+export async function transactionDetailReport(workspaceId: string, filter: ReportFilter) {
   const transactions = await prisma.transaction.findMany({
-    where: { account: accountScope(userId, filter), ...dateScope(filter) },
-    orderBy: { date: "desc" },
+    where: { account: accountScope(workspaceId, filter), ...dateAndTagScope(filter) },
+    orderBy: [{ date: "desc" }, { id: "desc" }],
     take: 1000,
     include: { account: { select: { id: true, name: true, nickname: true } } },
   });
@@ -119,9 +120,9 @@ export async function transactionDetailReport(userId: string, filter: ReportFilt
 }
 
 /** Tax Summary: totals by tax category over an arbitrary range, same categories used for the tax export CSV. */
-export async function taxSummaryReport(userId: string, filter: ReportFilter) {
+export async function taxSummaryReport(workspaceId: string, filter: ReportFilter) {
   const tagged = await prisma.transaction.findMany({
-    where: { account: accountScope(userId, filter), taxCategory: { not: null }, ...dateScope(filter) },
+    where: { account: accountScope(workspaceId, filter), taxCategory: { not: null }, ...dateAndTagScope(filter) },
     select: { taxCategory: true, amount: true },
   });
 
@@ -129,16 +130,16 @@ export async function taxSummaryReport(userId: string, filter: ReportFilter) {
   for (const t of tagged) {
     const key = t.taxCategory!;
     const entry = byCategory.get(key) ?? { total: 0, count: 0 };
-    entry.total += t.amount;
+    entry.total = addMoney(entry.total, t.amount);
     entry.count += 1;
     byCategory.set(key, entry);
   }
 
   const summary = Array.from(byCategory.entries())
-    .map(([taxCategory, { total, count }]) => ({ taxCategory, total: Math.round(total * 100) / 100, count }))
+    .map(([taxCategory, { total, count }]) => ({ taxCategory, total: round2(total), count }))
     .sort((a, b) => b.total - a.total);
 
-  const business = totals(businessEntries(await loadLedger(userId, filter)));
+  const business = totals(businessEntries(await loadLedger(workspaceId, filter)));
   const annualizedNet = (business.net / monthsBetween(filter.from, filter.to)) * 12;
 
   return {
@@ -150,8 +151,8 @@ export async function taxSummaryReport(userId: string, filter: ReportFilter) {
 }
 
 /** Business P&L: income vs. expenses for business-attributed accounts over an arbitrary range. */
-export async function businessPnlReport(userId: string, filter: ReportFilter) {
-  const entries = await loadLedger(userId, { ...filter, businessOnly: true });
+export async function businessPnlReport(workspaceId: string, filter: ReportFilter) {
+  const entries = await loadLedger(workspaceId, { ...filter, businessOnly: true });
   const { income, expenses, net } = totals(entries);
   return {
     monthly: monthlyTotals(entries),
@@ -164,10 +165,10 @@ export async function businessPnlReport(userId: string, filter: ReportFilter) {
 }
 
 /** Budget vs. Actual: each budget's cap against effective spend for the selected range. */
-export async function budgetVsActualReport(userId: string, filter: ReportFilter) {
+export async function budgetVsActualReport(workspaceId: string, filter: ReportFilter) {
   const [budgets, rows] = await Promise.all([
-    prisma.budget.findMany({ where: { userId } }),
-    loadLedger(userId, filter),
+    prisma.budget.findMany({ where: { workspaceId } }),
+    loadLedger(workspaceId, filter),
   ]);
 
   const spentByCategory = new Map(
@@ -200,23 +201,23 @@ export const REPORT_TYPES = [
 ] as const;
 export type ReportType = (typeof REPORT_TYPES)[number];
 
-export async function runReport(type: ReportType, userId: string, filter: ReportFilter) {
+export async function runReport(type: ReportType, workspaceId: string, filter: ReportFilter) {
   switch (type) {
     case "cash-flow":
-      return cashFlowReport(userId, filter);
+      return cashFlowReport(workspaceId, filter);
     case "income-expense":
-      return incomeExpenseReport(userId, filter);
+      return incomeExpenseReport(workspaceId, filter);
     case "spending-by-category":
-      return spendingByCategoryReport(userId, filter);
+      return spendingByCategoryReport(workspaceId, filter);
     case "balance-sheet":
-      return balanceSheetReport(userId, filter);
+      return balanceSheetReport(workspaceId, filter);
     case "transaction-detail":
-      return transactionDetailReport(userId, filter);
+      return transactionDetailReport(workspaceId, filter);
     case "tax-summary":
-      return taxSummaryReport(userId, filter);
+      return taxSummaryReport(workspaceId, filter);
     case "business-pnl":
-      return businessPnlReport(userId, filter);
+      return businessPnlReport(workspaceId, filter);
     case "budget-vs-actual":
-      return budgetVsActualReport(userId, filter);
+      return budgetVsActualReport(workspaceId, filter);
   }
 }

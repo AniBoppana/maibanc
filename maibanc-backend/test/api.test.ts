@@ -1,40 +1,15 @@
 import assert from "node:assert/strict";
-import type { AddressInfo } from "node:net";
 import { after, before, test } from "node:test";
+import { signUp, skip, startApp, url } from "./helpers";
 
 // Runs the real app against a real, disposable Postgres. `npm run test:db` sets one up.
-const url = process.env.TEST_DATABASE_URL;
-const skip = !url && "TEST_DATABASE_URL is not set";
-if (url) {
-  assert.ok(["localhost", "127.0.0.1"].includes(new URL(url).hostname), "tests only run against a local database");
-  Object.assign(process.env, {
-    DATABASE_URL: url,
-    NODE_ENV: "development",
-    CLERK_SECRET_KEY: "sk_test_dummy",
-    CLERK_PUBLISHABLE_KEY: `pk_test_${Buffer.from("example.clerk.accounts.dev$").toString("base64")}`,
-    PLAID_CLIENT_ID: "x",
-    PLAID_SECRET: "x",
-    PLAID_ENV: "sandbox",
-    ENCRYPTION_KEY: Buffer.alloc(32).toString("base64"),
-  });
-}
-
-let base = "";
-let close = () => {};
+let app: Awaited<ReturnType<typeof startApp>>;
 let prisma: typeof import("../src/db/client").prisma;
 let plaid: any;
 const YEAR = new Date().getUTCFullYear() - 1; // a complete year, so nothing is annualized
 const ids: Record<string, string> = {};
 
-async function call(method: string, path: string, body?: unknown, user = "user_a") {
-  const res = await fetch(base + path, {
-    method,
-    headers: { "X-Dev-User-Id": user, ...(body ? { "Content-Type": "application/json" } : {}) },
-    body: body ? JSON.stringify(body) : undefined,
-  });
-  const text = await res.text();
-  return { status: res.status, body: text.startsWith("{") ? JSON.parse(text) : text };
-}
+const call = (method: string, path: string, body?: unknown, user = "user_a") => app.call(method, path, body, user);
 const report = async (type: string, extra = "") =>
   (await call("GET", `/api/reports/${type}?from=${YEAR}-01-01&to=${YEAR}-12-31${extra}`)).body.result;
 
@@ -44,9 +19,11 @@ before(async () => {
   plaid = (await import("../src/services/plaidClient")).plaidClient;
   const { encrypt } = await import("../src/services/encryption");
   await prisma.user.deleteMany();
-  await prisma.user.createMany({ data: [{ id: "user_a" }, { id: "user_b" }] });
+  app = await startApp();
+  ids.workspace = await signUp(app.call, "user_a");
+  await signUp(app.call, "user_b");
   const item = await prisma.plaidItem.create({
-    data: { userId: "user_a", plaidItemId: "item1", accessToken: encrypt("token"), institutionId: "ins_1", institutionName: "Bank" },
+    data: { workspaceId: ids.workspace, plaidItemId: "item1", accessToken: encrypt("token"), institutionId: "ins_1", institutionName: "Bank" },
   });
   ids.item = item.id;
   for (const [key, type, isBusiness, balance] of [
@@ -76,14 +53,9 @@ before(async () => {
       plaidTransactionId: `t${i}`, accountId: ids[account], date: new Date(`${YEAR}-${day}`), amount, category, name: `Row ${i}`,
     })),
   });
-  const { app } = await import("../src/app");
-  const server = app.listen(0);
-  await new Promise((r) => server.once("listening", r));
-  base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  close = () => { server.closeAllConnections(); server.close(); };
 });
 after(async () => {
-  close();
+  app?.close();
   await prisma?.$disconnect();
 });
 
@@ -200,8 +172,8 @@ test("disconnecting keeps history; reconnecting picks it up without duplicates",
     },
   });
   assert.equal((await call("POST", "/api/plaid/exchange-public-token", { publicToken: "x" })).status, 200);
-  assert.equal(await prisma.transaction.count({ where: { account: { item: { userId: "user_a" } } } }), rows.length);
-  assert.equal(await prisma.account.count({ where: { item: { userId: "user_a" } } }), 3);
+  assert.equal(await prisma.transaction.count({ where: { account: { item: { workspaceId: ids.workspace } } } }), rows.length);
+  assert.equal(await prisma.account.count({ where: { item: { workspaceId: ids.workspace } } }), 3);
   assert.equal((await prisma.transaction.findUniqueOrThrow({ where: { id: old.id } })).userCategory, "Dining");
   assert.equal(await prisma.account.count({ where: { id: ids.biz, isBusiness: true, currentBalance: 10 } }), 1);
   assert.equal((await report("cash-flow")).totalExpenses, before.totalExpenses);

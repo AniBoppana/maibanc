@@ -112,6 +112,17 @@ export function IconSpark({ className }) {
   );
 }
 
+export function IconPeople({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="9" cy="8.5" r="3.2" />
+      <path d="M3.5 19.5c0-3 2.4-5 5.5-5s5.5 2 5.5 5" />
+      <path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8" />
+      <path d="M17 14.8c2.1.6 3.5 2.3 3.5 4.7" />
+    </svg>
+  );
+}
+
 export function IconBank({ className }) {
   return (
     <svg {...base} className={className}>
@@ -121,6 +132,34 @@ export function IconBank({ className }) {
       <line x1="10" y1="10.5" x2="10" y2="17.5" />
       <line x1="14" y1="10.5" x2="14" y2="17.5" />
       <line x1="18.5" y1="10.5" x2="18.5" y2="17.5" />
+    </svg>
+  );
+}
+
+export function IconReceipt({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M5.5 3.5h13v17l-2.2-1.5-2.1 1.5-2.2-1.5-2.2 1.5-2.1-1.5-2.2 1.5z" />
+      <line x1="9" y1="8.5" x2="15" y2="8.5" />
+      <line x1="9" y1="12.5" x2="15" y2="12.5" />
+    </svg>
+  );
+}
+
+export function IconCheck({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="12" cy="12" r="8.5" />
+      <polyline points="8,12.3 11,15.2 16.2,9.2" />
+    </svg>
+  );
+}
+
+export function IconTrendDown({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <polyline points="3.5,7 9,13 13,9.5 20.5,18" />
+      <polyline points="14.5,18 20.5,18 20.5,12" />
     </svg>
   );
 }

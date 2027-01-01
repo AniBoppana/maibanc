@@ -1,11 +1,12 @@
 import type { AccountBase } from "plaid";
 import { prisma } from "../db/client";
 import { encrypt } from "./encryption";
+import { toCents } from "./money";
 
 const KEPT_PREFIX = "kept-";
 
 const matchKey = (accountId: string, date: string, amount: number, name: string) =>
-  JSON.stringify([accountId, date, Math.round(amount * 100), name]);
+  JSON.stringify([accountId, date, toCents(amount), name]);
 
 /**
  * Unlinks a bank but keeps its accounts and transactions. Balances and holdings
@@ -37,13 +38,13 @@ export async function disconnectKeepingHistory(itemId: string) {
  * matched on type, last digits and name, and only when exactly one fits.
  */
 export async function saveLinkedAccounts(
-  userId: string,
+  { workspaceId, isBusinessWorkspace }: { workspaceId: string; isBusinessWorkspace: boolean },
   itemId: string,
   institutionId: string | null,
   accounts: AccountBase[]
 ) {
   const previous = institutionId
-    ? await prisma.account.findMany({ where: { item: { userId, institutionId, status: "disconnected" } } })
+    ? await prisma.account.findMany({ where: { item: { workspaceId, institutionId, status: "disconnected" } } })
     : [];
   const reused = new Set<string>();
 
@@ -73,11 +74,11 @@ export async function saveLinkedAccounts(
       reused.add(matches[0].id);
       await prisma.account.update({ where: { id: matches[0].id }, data });
     } else {
-      await prisma.account.create({ data });
+      await prisma.account.create({ data: { ...data, isBusiness: isBusinessWorkspace } });
     }
   }
 
-  await prisma.plaidItem.deleteMany({ where: { userId, status: "disconnected", accounts: { none: {} } } });
+  await prisma.plaidItem.deleteMany({ where: { workspaceId, status: "disconnected", accounts: { none: {} } } });
 }
 
 /** Index of kept transactions, handed out at most once each so identical purchases stay separate. */

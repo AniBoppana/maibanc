@@ -1,16 +1,16 @@
 import { prisma } from "../db/client";
+import { ASSET_TYPES, LIABILITY_TYPES } from "./accounts";
+import { addMoney, round2 } from "./money";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const ASSET_TYPES = ["depository", "investment"];
-const LIABILITY_TYPES = ["credit", "loan"];
 
 function dateKey(d: Date): string {
   return d.toISOString().slice(0, 10);
 }
 
-/** Records today's real balance for every account of a user. Idempotent per day. */
-export async function takeDailySnapshot(userId: string) {
-  const accounts = await prisma.account.findMany({ where: { item: { userId } } });
+/** Records today's real balance for every account in a workspace. Idempotent per day. */
+export async function takeDailySnapshot(workspaceId: string) {
+  const accounts = await prisma.account.findMany({ where: { item: { workspaceId } } });
   const today = new Date();
   today.setUTCHours(0, 0, 0, 0);
 
@@ -35,9 +35,9 @@ export async function takeDailySnapshot(userId: string) {
  * by transactions, approximate for investment accounts whose value also
  * moves with market price).
  */
-export async function getNetWorthHistory(userId: string, days = 365) {
+export async function getNetWorthHistory(workspaceId: string, days = 365) {
   const accounts = await prisma.account.findMany({
-    where: { item: { userId, status: { not: "disconnected" } } },
+    where: { item: { workspaceId, status: { not: "disconnected" } } },
     include: { snapshots: true },
   });
 
@@ -46,7 +46,7 @@ export async function getNetWorthHistory(userId: string, days = 365) {
   windowStart.setUTCDate(windowStart.getUTCDate() - days);
 
   const transactions = await prisma.transaction.findMany({
-    where: { account: { item: { userId } }, date: { gte: windowStart } },
+    where: { account: { item: { workspaceId } }, date: { gte: windowStart } },
     select: { accountId: true, amount: true, date: true },
   });
 
@@ -74,7 +74,7 @@ export async function getNetWorthHistory(userId: string, days = 365) {
     const txnByDay = new Map<string, number>();
     for (const t of txnsByAccount.get(account.id) ?? []) {
       const key = dateKey(t.date);
-      txnByDay.set(key, (txnByDay.get(key) ?? 0) + t.amount);
+      txnByDay.set(key, addMoney(txnByDay.get(key) ?? 0, t.amount));
     }
 
     let running = account.currentBalance ?? 0;
@@ -89,7 +89,7 @@ export async function getNetWorthHistory(userId: string, days = 365) {
       series.set(key, balanceForDay);
       if (txnByDay.has(key)) earliestTxnGrounded = key;
       // Undo this day's transactions to step to the previous day's balance.
-      running = balanceForDay + (txnByDay.get(key) ?? 0);
+      running = addMoney(balanceForDay, txnByDay.get(key));
     }
     perAccountSeries.set(account.id, series);
     // Account types with no transaction activity at all (mortgages,
@@ -126,16 +126,16 @@ export async function getNetWorthHistory(userId: string, days = 365) {
 
     for (const account of accounts) {
       const balance = perAccountSeries.get(account.id)?.get(key) ?? 0;
-      if (ASSET_TYPES.includes(account.type)) assets += balance;
-      else if (LIABILITY_TYPES.includes(account.type)) liabilities += balance;
+      if (ASSET_TYPES.includes(account.type)) assets = addMoney(assets, balance);
+      else if (LIABILITY_TYPES.includes(account.type)) liabilities = addMoney(liabilities, balance);
       if (account.snapshots.some((s: { date: Date }) => dateKey(s.date) === key)) anyRecorded = true;
     }
 
     days_.push({
       date: key,
-      totalAssets: Math.round(assets * 100) / 100,
-      totalLiabilities: Math.round(liabilities * 100) / 100,
-      netWorth: Math.round((assets - liabilities) * 100) / 100,
+      totalAssets: round2(assets),
+      totalLiabilities: round2(liabilities),
+      netWorth: round2(assets - liabilities),
       reconstructed: !anyRecorded,
     });
   }
@@ -143,14 +143,14 @@ export async function getNetWorthHistory(userId: string, days = 365) {
   const breakdown = new Map<string, number>();
   for (const account of accounts) {
     const bucket = account.subtype ?? account.type;
-    breakdown.set(bucket, (breakdown.get(bucket) ?? 0) + (account.currentBalance ?? 0));
+    breakdown.set(bucket, addMoney(breakdown.get(bucket) ?? 0, account.currentBalance));
   }
 
   return {
     series: days_,
     breakdown: Array.from(breakdown.entries()).map(([bucket, value]) => ({
       bucket,
-      value: Math.round(value * 100) / 100,
+      value: round2(value),
     })),
   };
 }

@@ -1,4 +1,5 @@
 import { prisma } from "../db/client";
+import { round2, sumMoney, toCents } from "./money";
 
 /**
  * The one place that decides what a transaction *means*. Every total in the
@@ -97,13 +98,13 @@ export function classify(transactions: ClassifiableTransaction[]): Kind[] {
       !t.categoryDetailed &&
       (UNINFORMATIVE.has(raw) || raw === "LOAN_PAYMENTS");
     if (!couldBeCardPayment) return;
-    const cents = Math.round(t.amount * 100);
+    const cents = toCents(t.amount);
     payable.set(cents, [...(payable.get(cents) ?? []), i]);
   });
 
   transactions.forEach((t, i) => {
     if (t.accountType !== "credit" || t.amount >= 0 || kinds[i] !== "transfer") return;
-    const candidates = payable.get(Math.round(-t.amount * 100)) ?? [];
+    const candidates = payable.get(toCents(-t.amount)) ?? [];
     let best = -1;
     let bestGap = PAIR_WINDOW_DAYS * DAY_MS + 1;
     candidates.forEach((index, position) => {
@@ -119,14 +120,14 @@ export function classify(transactions: ClassifiableTransaction[]): Kind[] {
   return kinds;
 }
 
-export type LedgerFilter = { from?: Date; to?: Date; accountIds?: string[]; businessOnly?: boolean };
+export type LedgerFilter = { from?: Date; to?: Date; accountIds?: string[]; tag?: string; businessOnly?: boolean };
 
-async function loadClassified(userId: string, filter: LedgerFilter) {
+async function loadClassified(workspaceId: string, filter: LedgerFilter) {
   const margin = PAIR_WINDOW_DAYS * DAY_MS;
   const accountSelect = { select: { id: true, type: true, isBusiness: true } } as const;
   const rows = await prisma.transaction.findMany({
     where: {
-      account: { item: { userId } },
+      account: { item: { workspaceId } },
       pending: false,
       date: {
         ...(filter.from ? { gte: new Date(filter.from.getTime() - margin) } : {}),
@@ -146,14 +147,15 @@ async function loadClassified(userId: string, filter: LedgerFilter) {
       (t) =>
         (!filter.from || t.date >= filter.from) &&
         (!filter.to || t.date <= filter.to) &&
+        (!filter.tag || t.tags.includes(filter.tag)) &&
         (!wanted || wanted.has(t.effectiveAccount.id)) &&
         (!filter.businessOnly || t.effectiveAccount.isBusiness)
     );
 }
 
 /** One entry per transaction, or per split for split transactions. */
-export async function loadLedger(userId: string, filter: LedgerFilter = {}): Promise<LedgerEntry[]> {
-  const transactions = await loadClassified(userId, filter);
+export async function loadLedger(workspaceId: string, filter: LedgerFilter = {}): Promise<LedgerEntry[]> {
+  const transactions = await loadClassified(workspaceId, filter);
   return transactions.flatMap((t) => {
     const common = {
       transactionId: t.id,
@@ -175,11 +177,7 @@ export async function loadLedger(userId: string, filter: LedgerFilter = {}): Pro
   });
 }
 
-export const round2 = (n: number) => Math.round(n * 100) / 100;
-
-/** Adds up in whole cents, so long lists of amounts don't drift. */
-export const sumAmounts = (entries: { amount: number }[]) =>
-  entries.reduce((cents, e) => cents + Math.round(e.amount * 100), 0) / 100;
+export const sumAmounts = (entries: { amount: number }[]) => sumMoney(entries.map((e) => e.amount));
 
 export function totals(entries: LedgerEntry[]) {
   // `|| 0` turns -0 into 0.

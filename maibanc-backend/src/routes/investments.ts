@@ -1,8 +1,8 @@
 import { Router } from "express";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
 import { decrypt } from "../services/encryption";
 import { syncInvestmentsForItem } from "../services/investmentsSync";
+import { addMoney, round2, sumMoney } from "../services/money";
 import { getSP500History } from "../services/marketData";
 
 export const investmentsRouter = Router();
@@ -35,9 +35,9 @@ function allocationGroupFor(securityType: string | null): string {
  * by account plus an asset-allocation breakdown. Items linked before the
  * Investments product was added simply return no holdings for this user.
  */
-investmentsRouter.get("/", requireAuth, async (req, res) => {
+investmentsRouter.get("/", async (req, res) => {
   const items = await prisma.plaidItem.findMany({
-    where: { userId: req.userId!, status: "active" },
+    where: { workspaceId: req.workspaceId, status: "active" },
   });
 
   await Promise.allSettled(
@@ -54,7 +54,7 @@ investmentsRouter.get("/", requireAuth, async (req, res) => {
   );
 
   const accounts = await prisma.account.findMany({
-    where: { item: { userId: req.userId! }, holdings: { some: {} } },
+    where: { item: { workspaceId: req.workspaceId }, holdings: { some: {} } },
     include: {
       holdings: { include: { security: true } },
       item: { select: { institutionName: true } },
@@ -72,19 +72,18 @@ investmentsRouter.get("/", requireAuth, async (req, res) => {
         type: h.security.type,
         quantity: h.quantity,
         costBasis: h.costBasis,
-        currentValue: Math.round(h.institutionValue * 100) / 100,
+        currentValue: round2(h.institutionValue),
         currentPrice: h.institutionPrice,
-        gainDollar: gainDollar != null ? Math.round(gainDollar * 100) / 100 : null,
+        gainDollar: gainDollar != null ? round2(gainDollar) : null,
         gainPercent: gainPercent != null ? Math.round(gainPercent * 100) / 100 : null,
       };
     });
-    const accountValue = holdings.reduce((sum, h) => sum + h.currentValue, 0);
     return {
       accountId: account.id,
       accountName: account.nickname ?? account.name,
       accountSubtype: account.subtype,
       institutionName: account.item.institutionName,
-      accountValue: Math.round(accountValue * 100) / 100,
+      accountValue: sumMoney(account.holdings.map((h) => h.institutionValue)),
       holdings,
     };
   });
@@ -93,20 +92,20 @@ investmentsRouter.get("/", requireAuth, async (req, res) => {
   for (const account of accounts) {
     for (const h of account.holdings) {
       const group = allocationGroupFor(h.security.type);
-      allocation.set(group, (allocation.get(group) ?? 0) + h.institutionValue);
+      allocation.set(group, addMoney(allocation.get(group) ?? 0, h.institutionValue));
     }
   }
-  const totalValue = Array.from(allocation.values()).reduce((a, b) => a + b, 0);
+  const totalValue = sumMoney(Array.from(allocation.values()));
   const allocationBreakdown = Array.from(allocation.entries())
     .map(([group, value]) => ({
       group,
-      value: Math.round(value * 100) / 100,
+      value: round2(value),
       percent: totalValue > 0 ? Math.round((value / totalValue) * 1000) / 10 : 0,
     }))
     .sort((a, b) => b.value - a.value);
 
   res.json({
-    totalValue: Math.round(totalValue * 100) / 100,
+    totalValue,
     accounts: accountGroups,
     allocation: allocationBreakdown,
   });
@@ -121,15 +120,15 @@ investmentsRouter.get("/", requireAuth, async (req, res) => {
  * returns both figures separately rather than pretending to chart one
  * true "portfolio vs. benchmark" line Plaid's data doesn't support yet.
  */
-investmentsRouter.get("/performance", requireAuth, async (req, res) => {
+investmentsRouter.get("/performance", async (req, res) => {
   const sp500 = await getSP500History(90);
 
   const holdings = await prisma.holding.findMany({
-    where: { account: { item: { userId: req.userId! } } },
+    where: { account: { item: { workspaceId: req.workspaceId } } },
   });
 
-  const totalCostBasis = holdings.reduce((s, h) => s + (h.costBasis ?? 0), 0);
-  const totalValue = holdings.reduce((s, h) => s + h.institutionValue, 0);
+  const totalCostBasis = sumMoney(holdings.map((h) => h.costBasis));
+  const totalValue = sumMoney(holdings.map((h) => h.institutionValue));
   const unrealizedGainDollar = totalValue - totalCostBasis;
   const unrealizedGainPercent =
     totalCostBasis > 0 ? Math.round((unrealizedGainDollar / totalCostBasis) * 1000) / 10 : null;
@@ -144,6 +143,6 @@ investmentsRouter.get("/performance", requireAuth, async (req, res) => {
     sp500ReturnPercent,
     sp500WindowDays: sp500.length,
     portfolioUnrealizedGainPercent: unrealizedGainPercent,
-    portfolioUnrealizedGainDollar: totalCostBasis > 0 ? Math.round(unrealizedGainDollar * 100) / 100 : null,
+    portfolioUnrealizedGainDollar: totalCostBasis > 0 ? round2(unrealizedGainDollar) : null,
   });
 });

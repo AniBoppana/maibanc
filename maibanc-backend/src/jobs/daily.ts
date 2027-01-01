@@ -7,7 +7,7 @@ import { takeDailySnapshot } from "../services/netWorthService";
 import { syncTransactionsForItem } from "../services/transactionSync";
 
 /**
- * Once a day: refresh every linked bank, then record each user's balances so
+ * Once a day: refresh every linked bank, then record each workspace's balances so
  * net worth history has no gaps. One bank failing never stops the rest; the
  * job exits non-zero if anything failed, so the scheduler can raise an alarm.
  */
@@ -30,10 +30,10 @@ export async function runDaily(): Promise<number> {
     await attempt(`Transactions for item ${item.id}`, () => syncTransactionsForItem(item.id, token));
     await attempt(`Investments for item ${item.id}`, () => syncInvestmentsForItem(item.id, token));
   }
-  const users = await prisma.user.findMany({ select: { id: true } });
-  for (const user of users) await attempt(`Snapshot for user ${user.id}`, () => takeDailySnapshot(user.id));
+  const workspaces = await prisma.workspace.findMany({ select: { id: true } });
+  for (const { id } of workspaces) await attempt(`Snapshot for workspace ${id}`, () => takeDailySnapshot(id));
 
-  console.log(`Daily job: ${items.length} banks, ${users.length} users, ${failures} failures`);
+  console.log(`Daily job: ${items.length} banks, ${workspaces.length} workspaces, ${failures} failures`);
   return failures;
 }
 

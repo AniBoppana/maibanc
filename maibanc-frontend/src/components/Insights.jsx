@@ -3,6 +3,7 @@ import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import { PieChart, Pie, Cell, BarChart, Bar, Tooltip, ResponsiveContainer, XAxis, YAxis, CartesianGrid } from 'recharts';
 import api from '../api';
+import { useWorkspace } from '../workspace';
 import { CHART_PALETTE, CHART_LINE, CHART_CHARCOAL_SOFT } from '../chartColors';
 
 // The model replies in markdown (bold, lists, etc.) — render it instead of
@@ -85,6 +86,7 @@ function InlineChart({ chart }) {
 }
 
 export default function Insights() {
+  const { canEdit } = useWorkspace();
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
   const [sending, setSending] = useState(false);
@@ -112,6 +114,17 @@ export default function Insights() {
       setSending(false);
     }
   };
+
+  if (!canEdit) {
+    return (
+      <div className="p-10">
+        <h1 className="mb-1 font-display text-2xl font-bold text-charcoal">Insights</h1>
+        <p className="font-body text-[13.5px] text-charcoal-soft">
+          Questions can be asked by owners and bookkeepers. You have view-only access here.
+        </p>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen flex-col p-10">

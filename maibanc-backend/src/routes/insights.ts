@@ -2,13 +2,14 @@ import { Router } from "express";
 import Groq from "groq-sdk";
 import { z } from "zod";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
+import { audit } from "../middleware/audit";
 import {
   getCategoryAverages,
   detectRecurring,
   getBudgetPacing,
   getBalanceProjection,
 } from "../services/forecastService";
+import { netWorthOf } from "../services/accounts";
 
 export const insightsRouter = Router();
 
@@ -31,20 +32,21 @@ const SUGGESTED_PROMPTS = [
   "What's my biggest recurring charge?",
 ];
 
-insightsRouter.get("/prompts", requireAuth, (_req, res) => {
+insightsRouter.get("/prompts", (_req, res) => {
   res.json({ prompts: SUGGESTED_PROMPTS });
 });
 
 /**
  * POST /api/insights/chat
  * Body: { messages: [{role: 'user'|'assistant', content: string}, ...] }
- * Assembles the user's real accounts/transactions/budgets/forecast as
+ * Assembles the workspace's real accounts/transactions/budgets/forecast as
  * context, then asks Groq (openai/gpt-oss-120b) to answer. The model
  * may emit a fenced ```chart block (JSON: {type, title, data}) alongside
  * its prose when a breakdown question calls for a visual; the frontend
  * renders that block as a chart and strips it from the displayed text.
  */
-insightsRouter.post("/chat", requireAuth, async (req, res) => {
+insightsRouter.post("/chat", async (req, res) => {
+  audit(res, null);
   const parsed = chatSchema.safeParse(req.body);
   if (!parsed.success) {
     res.status(400).json({ error: parsed.error.flatten() });
@@ -58,35 +60,26 @@ insightsRouter.post("/chat", requireAuth, async (req, res) => {
     return;
   }
 
-  const userId = req.userId!;
+  const { workspaceId } = req;
 
   const [accounts, recentTransactions, budgets, categoryAverages, recurring, budgetPacing, balanceProjection] =
     await Promise.all([
-      prisma.account.findMany({ where: { item: { userId } } }),
+      prisma.account.findMany({ where: { item: { workspaceId } } }),
       prisma.transaction.findMany({
-        where: { account: { item: { userId } }, date: { gte: new Date(Date.now() - 60 * 86_400_000) } },
+        where: { account: { item: { workspaceId } }, date: { gte: new Date(Date.now() - 60 * 86_400_000) } },
         orderBy: { date: "desc" },
         take: 150,
         select: { name: true, amount: true, date: true, category: true, userCategory: true },
       }),
-      prisma.budget.findMany({ where: { userId } }),
-      getCategoryAverages(userId),
-      detectRecurring(userId),
-      getBudgetPacing(userId),
-      getBalanceProjection(userId),
+      prisma.budget.findMany({ where: { workspaceId } }),
+      getCategoryAverages(workspaceId),
+      detectRecurring(workspaceId),
+      getBudgetPacing(workspaceId),
+      getBalanceProjection(workspaceId),
     ]);
 
-  const assets = accounts
-    .filter((a: { type: string }) => ["depository", "investment"].includes(a.type))
-    .reduce((s: number, a: { currentBalance: number | null }) => s + (a.currentBalance ?? 0), 0);
-  const liabilities = accounts
-    .filter((a: { type: string }) => ["credit", "loan"].includes(a.type))
-    .reduce((s: number, a: { currentBalance: number | null }) => s + (a.currentBalance ?? 0), 0);
-
   const context = {
-    netWorth: Math.round((assets - liabilities) * 100) / 100,
-    totalAssets: Math.round(assets * 100) / 100,
-    totalLiabilities: Math.round(liabilities * 100) / 100,
+    ...netWorthOf(accounts),
     accounts: accounts.map((a: any) => ({
       name: a.name,
       type: a.type,

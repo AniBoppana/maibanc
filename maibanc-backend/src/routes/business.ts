@@ -1,6 +1,5 @@
 import { Router } from "express";
 import { prisma } from "../db/client";
-import { requireAuth } from "../middleware/auth";
 import { businessPnlReport } from "../services/reportsService";
 import { estimateAnnualTax } from "../services/taxConstants";
 
@@ -12,14 +11,14 @@ export const businessRouter = Router();
  * quarterly estimated-tax figure (federal + CA) from the trailing 12
  * months' real net income, annualized.
  */
-businessRouter.get("/pnl", requireAuth, async (req, res) => {
+businessRouter.get("/pnl", async (req, res) => {
   const months = Math.min(24, Math.max(1, Number(req.query.months ?? 12)));
   const since = new Date();
   since.setMonth(since.getMonth() - months);
 
   const [report, businessAccounts] = await Promise.all([
-    businessPnlReport(req.userId!, { from: since }),
-    prisma.account.count({ where: { item: { userId: req.userId! }, isBusiness: true } }),
+    businessPnlReport(req.workspaceId, { from: since }),
+    prisma.account.count({ where: { item: { workspaceId: req.workspaceId }, isBusiness: true } }),
   ]);
 
   res.json({

@@ -28,6 +28,26 @@ Tests: `npm test` runs the quick ones; `npm run test:db` also runs the API tests
 | `DATABASE_URL` | Your local PostgreSQL |
 | `ENCRYPTION_KEY` | Generate: `node -e "console.log(require('crypto').randomBytes(32).toString('base64'))"` |
 
+## Workspaces and roles
+
+All financial data belongs to a workspace. Everyone has a Personal one and can add businesses. A request is about the workspace named in its `X-Workspace-Id` header, or the Personal one without it.
+
+| Role | Can |
+|---|---|
+| `owner` | Do everything, including people, bank connections and the audit log |
+| `bookkeeper` | Read and change records |
+| `viewer` | Read |
+
+`src/middleware/auth.ts` checks membership and role in front of every `/api` route, and `src/middleware/audit.ts` records every change. A new route must be added to `test/access.test.ts`, which tries each one as an outsider, a viewer, a bookkeeper and an owner.
+
+## Money
+
+Amounts are exact decimals in the database and numbers in the app. Use `src/services/money.ts` to add and round them.
+
+## Dates
+
+Days are stored as midnight UTC. Requests that depend on the current day take `?today=YYYY-MM-DD`, the day where the user is. Use `src/services/dates.ts`.
+
 ## API endpoints
 
 | Method | Path | Description |
@@ -38,14 +58,39 @@ Tests: `npm test` runs the quick ones; `npm run test:db` also runs the API tests
 | GET | /api/plaid/items | List connected bank items |
 | DELETE | /api/plaid/items/:id | Disconnect a bank, keeping its history (`?history=delete` removes it) |
 | POST | /api/plaid/webhook | Plaid webhook receiver |
+| GET, POST | /api/workspaces | List your workspaces, add a business |
+| PATCH | /api/workspace | Rename a business (owners) |
+| GET | /api/workspace/members | People and open invitations (owners) |
+| PATCH, DELETE | /api/workspace/members/:id | Change a role, remove someone (owners) |
+| POST | /api/workspace/invitations | Create an invitation link for one email address (owners) |
+| DELETE | /api/workspace/invitations/:id | Withdraw an invitation (owners) |
+| GET | /api/workspace/audit-log | Who changed what, and when (owners) |
+| POST | /api/invitations/lookup, /api/invitations/accept | For the person invited |
 | GET | /api/accounts | All accounts + net worth |
-| GET | /api/transactions | List transactions (filter: category, from, to, limit, cursor) |
+| POST | /api/accounts | Add an account kept by hand: cash, a card, a loan, an asset |
+| PATCH, DELETE | /api/accounts/:id | Correct the balance of one kept by hand, or delete it (owners) |
+| GET | /api/transactions | List transactions (filter: category, tag, from, to, search, limit, cursor) |
+| POST | /api/transactions | Add a transaction by hand |
+| PATCH, DELETE | /api/transactions/:id | Change or delete one typed in or imported from a file |
+| PATCH | /api/transactions/:id/tags | Set a transaction's tags |
+| GET | /api/transactions/tags | All tags |
+| POST | /api/transactions/tags/rename | Rename, merge or remove a tag everywhere |
 | GET | /api/transactions/categories | All distinct categories |
 | GET | /api/transactions/monthly-summary | Month-over-month spending by category |
 | POST | /api/transactions/sync | Manually re-sync all connected items |
-| GET | /api/budgets | List budgets |
-| POST | /api/budgets | Create/update a budget |
+| GET | /api/budgets | List budgets, with what was spent and carried over |
+| POST | /api/budgets | Create/update a budget, rolling over or not |
 | DELETE | /api/budgets/:id | Delete a budget |
+| GET, POST | /api/bills | List bills and suggestions, add a bill |
+| PATCH, DELETE | /api/bills/:id | Change or delete a bill |
+| POST | /api/bills/:id/pay, /skip, /undo | Record a due date as paid or skipped, or take that back |
+| GET, POST | /api/reconciliations | List statements, start one |
+| GET, DELETE | /api/reconciliations/:id | One statement and its candidates, cancel or undo it |
+| PUT | /api/reconciliations/:id/transactions | Set which transactions are ticked |
+| POST | /api/reconciliations/:id/complete | Finish, once the difference is $0.00 |
+| GET | /api/debts | Cards and loans, with snowball and avalanche plans (`?extra=`) |
+| PUT, DELETE | /api/debts/:id | Set or forget a debt's rate and payment |
+| GET | /api/debts/:id/schedule | Loan schedule and what is left (`?extra=`) |
 | GET | /api/forecast | All forecast data in one response |
 
 ## Testing with Plaid sandbox
@@ -71,18 +116,25 @@ src/
   db/
     client.ts               Prisma client singleton
   middleware/
-    auth.ts                 Clerk session verification + user provisioning
+    auth.ts                 Sign-in, user provisioning, workspace and role checks
+    audit.ts                Audit log of every change
   routes/
     plaid.ts                Link token, public token exchange, webhook, item management
     transactions.ts         List, filter, monthly summary, manual sync
     accounts.ts             Account list + net worth
     budgets.ts              CRUD budgets
+    bills.ts                Bills, payments and reminders
+    reconciliations.ts      Checking accounts against statements
+    debts.ts                Loan terms, schedules and payoff plans
     forecast.ts             Combined forecast endpoint
   services/
     plaidClient.ts          Configured Plaid SDK instance
     encryption.ts           AES-256-GCM encrypt/decrypt for access tokens
     transactionSync.ts      Cursor-based incremental transaction sync
+    budgets.ts              Rollover and spending this month
+    debts.ts                Amortization, snowball and avalanche
+    manualTransactions.ts   Changing transactions and balances kept by hand
     forecastService.ts      Category trends, recurring detection, budget pacing, projections
 prisma/
-  schema.prisma             User, PlaidItem, Account, Transaction, Budget models
+  schema.prisma             All models
 ```

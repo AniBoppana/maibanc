@@ -50,7 +50,7 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
     item.accounts.map((a: { plaidAccountId: string; id: string }) => [a.plaidAccountId, a.id])
   );
 
-  const rules = await prisma.categoryRule.findMany({ where: { userId: item.userId } });
+  const rules = await prisma.categoryRule.findMany({ where: { workspaceId: item.workspaceId } });
   const matchRule = ruleMatcher(rules);
   const kept = await loadKeptTransactions(item.accounts.map((a) => a.id));
 
@@ -124,11 +124,11 @@ export async function syncTransactionsForItem(itemDbId: string, accessToken: str
 }
 
 /**
- * Syncs every active item belonging to a user.
+ * Syncs every active item in a workspace.
  * Used by the manual /api/transactions/sync endpoint.
  */
-export async function syncAllItemsForUser(userId: string, decryptFn: (s: string) => string) {
-  const items = await prisma.plaidItem.findMany({ where: { userId, status: "active" } });
+export async function syncAllItemsForWorkspace(workspaceId: string, decryptFn: (s: string) => string) {
+  const items = await prisma.plaidItem.findMany({ where: { workspaceId, status: "active" } });
   for (const item of items) {
     await syncTransactionsForItem(item.id, decryptFn(item.accessToken));
   }

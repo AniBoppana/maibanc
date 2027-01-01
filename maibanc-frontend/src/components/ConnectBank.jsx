@@ -3,11 +3,15 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useState } from 'react';
 import api, { describeError } from '../api';
 import { useStamp } from '../useStamp';
+import { useWorkspace } from '../workspace';
 import ImportPanel from './ImportPanel';
+import { AddManualAccount, ManualAccountActions } from './ManualAccount';
 
-function EditableAccountName({ account, onSave }) {
+function EditableAccountName({ account, onSave, disabled }) {
   const [editing, setEditing] = useState(false);
   const [value, setValue] = useState(account.nickname ?? '');
+
+  if (disabled) return <span className="font-body text-[13px] text-charcoal">{account.nickname ?? account.name}</span>;
 
   if (!editing) {
     return (
@@ -159,6 +163,7 @@ const LINK_TOKEN_KEY = 'maibanc_plaid_link_token';
 
 export default function ConnectBank() {
   const queryClient = useQueryClient();
+  const { current, canEdit, isOwner } = useWorkspace();
   const [stamp, showStamp] = useStamp();
   const isOAuthReturn = window.location.search.includes('oauth_state_id');
   const [linkToken, setLinkToken] = useState(() =>
@@ -168,7 +173,7 @@ export default function ConnectBank() {
   const { data: fetchedToken, error: linkTokenError } = useQuery({
     queryKey: ['linkToken'],
     queryFn: async () => (await api.post('/api/plaid/link-token')).data.linkToken,
-    enabled: !isOAuthReturn,
+    enabled: isOwner && !isOAuthReturn,
   });
 
   useEffect(() => {
@@ -245,7 +250,9 @@ export default function ConnectBank() {
         {stamp && <span className="mc-chip bg-green-soft text-green">{stamp}</span>}
       </div>
       <p className="mb-6 max-w-md font-body text-[13.5px] text-charcoal-soft">
-        Link a bank, credit card, brokerage, retirement, or business account via Plaid.
+        {isOwner
+          ? 'Link a bank, credit card, brokerage, retirement, or business account via Plaid.'
+          : 'Only an owner of this workspace can connect or disconnect banks.'}
       </p>
 
       {isOAuthReturn && !linkToken && (
@@ -255,9 +262,11 @@ export default function ConnectBank() {
         </div>
       )}
 
-      <button onClick={() => open()} disabled={!ready || exchangeToken.isPending} className="mc-btn-primary mb-10">
-        {exchangeToken.isPending ? 'Connecting…' : 'Link an Account'}
-      </button>
+      {isOwner && (
+        <button onClick={() => open()} disabled={!ready || exchangeToken.isPending} className="mc-btn-primary mb-10">
+          {exchangeToken.isPending ? 'Connecting…' : 'Link an Account'}
+        </button>
+      )}
 
       {linkTokenError && (
         <div className="-mt-6 mb-10 max-w-md rounded-xl border border-negative/30 bg-coral-soft p-4 font-body text-[13px] text-negative">
@@ -284,7 +293,7 @@ export default function ConnectBank() {
                   )}
                 </div>
                 <div className="flex items-center gap-4">
-                  {needsReconnect(item) && (
+                  {isOwner && needsReconnect(item) && (
                     <ReconnectButton
                       itemId={item.id}
                       onReconnected={() => {
@@ -293,7 +302,7 @@ export default function ConnectBank() {
                       }}
                     />
                   )}
-                  <RemoveBank item={item} mutation={deleteItem} />
+                  {isOwner && <RemoveBank item={item} mutation={deleteItem} />}
                 </div>
               </div>
               {needsReconnect(item) && (
@@ -315,8 +324,10 @@ export default function ConnectBank() {
                       <td>
                         <EditableAccountName
                           account={a}
+                          disabled={!canEdit}
                           onSave={(nickname) => renameAccount.mutate({ id: a.id, nickname })}
                         />
+                        {item.status === 'manual' && <ManualAccountActions account={a} />}
                       </td>
                       <td className="mc-tnum font-body text-[13px] text-charcoal-soft">
                         {a.currentBalance == null
@@ -328,6 +339,7 @@ export default function ConnectBank() {
                           className="mc-toggle"
                           data-on={String(!!a.isBusiness)}
                           onClick={() => businessToggle.mutate({ id: a.id, isBusiness: !a.isBusiness })}
+                          disabled={!canEdit || current.kind === 'business'}
                           aria-label={`Mark ${a.name} as business account`}
                         />
                       </td>
@@ -342,7 +354,8 @@ export default function ConnectBank() {
         <p className="mb-10 font-body text-[13px] text-charcoal-soft">No accounts connected yet.</p>
       )}
 
-      <ImportPanel accounts={accountsData?.accounts ?? []} />
+      {canEdit && <AddManualAccount onAdded={() => showStamp('Added')} />}
+      {canEdit && <ImportPanel accounts={(accountsData?.accounts ?? []).filter((a) => a.type !== 'asset')} />}
     </div>
   );
 }

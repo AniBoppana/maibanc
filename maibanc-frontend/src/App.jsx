@@ -1,11 +1,14 @@
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { createContext, useContext, useEffect, useState } from 'react';
+import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { SignedIn, SignedOut, SignIn, UserButton, useAuth } from '@clerk/clerk-react';
 import Dashboard from './components/Dashboard';
 import NetWorth from './components/NetWorth';
 import Transactions from './components/Transactions';
 import Budgets from './components/Budgets';
 import Investments from './components/Investments';
+import Bills from './components/Bills';
+import Reconcile from './components/Reconcile';
+import Debts from './components/Debts';
 import Forecast from './components/Forecast';
 import TaxReport from './components/TaxReport';
 import BusinessPnL from './components/BusinessPnL';
@@ -13,7 +16,10 @@ import Reports from './components/Reports';
 import Insights from './components/Insights';
 import ConnectBank from './components/ConnectBank';
 import SidebarAccounts from './components/SidebarAccounts';
-import { setClerkTokenGetter } from './api';
+import Workspace from './components/Workspace';
+import InviteBanner from './components/InviteBanner';
+import api, { describeError, setClerkTokenGetter } from './api';
+import { getWorkspaceId, ROLE_LABELS, setWorkspaceId, useWorkspace, WorkspaceContext } from './workspace';
 import {
   IconGrid,
   IconTrendUp,
@@ -26,6 +32,10 @@ import {
   IconBriefcase,
   IconSpark,
   IconBank,
+  IconPeople,
+  IconReceipt,
+  IconCheck,
+  IconTrendDown,
 } from './Icons';
 import './App.css';
 import './monarch.css';
@@ -46,15 +56,19 @@ const queryClient = new QueryClient({
 const PAGES = [
   { id: 'dashboard', label: 'Dashboard', icon: IconGrid, component: Dashboard },
   { id: 'transactions', label: 'Transactions', icon: IconList, component: Transactions },
+  { id: 'reconcile', label: 'Reconcile', icon: IconCheck, component: Reconcile },
+  { id: 'bills', label: 'Bills', icon: IconReceipt, component: Bills },
   { id: 'investments', label: 'Investments', icon: IconBarChart, component: Investments },
   { id: 'forecast', label: 'Calendar / Forecast', icon: IconCalendar, component: Forecast },
   { id: 'budgets', label: 'Budgets', icon: IconTarget, component: Budgets },
+  { id: 'debts', label: 'Loans & Debt', icon: IconTrendDown, component: Debts },
   { id: 'networth', label: 'Net Worth', icon: IconTrendUp, component: NetWorth },
   { id: 'reports', label: 'Reports', icon: IconClipboard, component: Reports },
   { id: 'tax', label: 'Tax Report', icon: IconFile, component: TaxReport },
   { id: 'business', label: 'Business P&L', icon: IconBriefcase, component: BusinessPnL },
   { id: 'insights', label: 'Insights', icon: IconSpark, component: Insights },
   { id: 'connect', label: 'Connect Bank', icon: IconBank, component: ConnectBank },
+  { id: 'workspace', label: 'Workspace', icon: IconPeople, component: Workspace },
 ];
 
 // Lets any page (e.g. clicking a day on the calendar) switch tabs and hand
@@ -88,7 +102,74 @@ function AuthBridge() {
   return null;
 }
 
+// Loads the signed-in user's workspaces and keeps track of the one in view.
+// Switching throws away everything loaded so far: none of it belongs to the other one.
+function WorkspaceProvider({ children }) {
+  const [selectedId, setSelectedId] = useState(getWorkspaceId);
+  const { data: workspaces, error } = useQuery({
+    queryKey: ['workspaces'],
+    queryFn: async () => (await api.get('/api/workspaces')).data.workspaces,
+  });
+  const switchTo = useCallback((id) => {
+    setWorkspaceId(id);
+    setSelectedId(id);
+    queryClient.clear();
+  }, []);
+
+  // The remembered workspace may belong to someone else who used this browser, or access may have ended.
+  const current = workspaces?.find((w) => w.id === selectedId) ?? workspaces?.[0] ?? null;
+  const stale = Boolean(current && selectedId && current.id !== selectedId);
+  useEffect(() => {
+    if (stale) switchTo(current.id);
+  }, [stale, current, switchTo]);
+
+  const value = useMemo(
+    () => ({
+      workspaces: workspaces ?? [],
+      current,
+      canEdit: current?.role === 'owner' || current?.role === 'bookkeeper',
+      isOwner: current?.role === 'owner',
+      switchTo,
+    }),
+    [workspaces, current, switchTo]
+  );
+
+  if (!current || stale) {
+    return (
+      <div className="mc-shell p-10 font-body text-sm text-charcoal-soft">
+        {error ? describeError(error, 'Maibanc could not be opened.') : 'Loading…'}
+      </div>
+    );
+  }
+  return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
+}
+
+function WorkspaceSwitcher() {
+  const { workspaces, current, switchTo } = useWorkspace();
+  if (workspaces.length < 2) return null;
+  return (
+    <div className="mb-5 px-2">
+      <select
+        value={current.id}
+        onChange={(e) => switchTo(e.target.value)}
+        aria-label="Workspace"
+        className="mc-select w-full font-semibold"
+      >
+        {workspaces.map((w) => (
+          <option key={w.id} value={w.id}>
+            {w.name}
+          </option>
+        ))}
+      </select>
+      {current.role !== 'owner' && (
+        <span className="mc-chip mt-2 bg-blue-soft text-blue">{ROLE_LABELS[current.role]}</span>
+      )}
+    </div>
+  );
+}
+
 function AppShell() {
+  const { current } = useWorkspace();
   // Plaid OAuth institutions (Fidelity, etc.) navigate the whole tab away
   // and back to this URL with ?oauth_state_id=... — land on Connect Bank so
   // ConnectBank's resume logic actually mounts and runs. Otherwise the
@@ -115,6 +196,7 @@ function AppShell() {
           <img src="/logo.svg" alt="Maibanc" className="h-7 w-auto" />
           <UserButton appearance={CLERK_APPEARANCE} />
         </div>
+        <WorkspaceSwitcher />
         <nav className="flex flex-col gap-1">
           {PAGES.map((page) => {
             const Icon = page.icon;
@@ -136,7 +218,8 @@ function AppShell() {
 
       <main className="min-h-screen flex-1 overflow-y-auto">
         <NavigationContext.Provider value={navigate}>
-          <ActivePage params={pageParams} />
+          <InviteBanner />
+          <ActivePage key={current.id} params={pageParams} />
         </NavigationContext.Provider>
       </main>
     </div>
@@ -156,7 +239,9 @@ function App() {
       </SignedOut>
       <SignedIn>
         <AuthBridge />
-        <AppShell />
+        <WorkspaceProvider>
+          <AppShell />
+        </WorkspaceProvider>
       </SignedIn>
     </QueryClientProvider>
   );
