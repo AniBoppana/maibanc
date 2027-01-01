@@ -112,6 +112,17 @@ export function IconSpark({ className }) {
   );
 }
 
+export function IconPeople({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <circle cx="9" cy="8.5" r="3.2" />
+      <path d="M3.5 19.5c0-3 2.4-5 5.5-5s5.5 2 5.5 5" />
+      <path d="M15.5 5.6a3.2 3.2 0 0 1 0 5.8" />
+      <path d="M17 14.8c2.1.6 3.5 2.3 3.5 4.7" />
+    </svg>
+  );
+}
+
 export function IconBank({ className }) {
   return (
     <svg {...base} className={className}>

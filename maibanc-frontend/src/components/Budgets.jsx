@@ -3,12 +3,14 @@ import api from '../api';
 import { useState } from 'react';
 import { formatCategory } from '../format';
 import { useStamp } from '../useStamp';
+import { useWorkspace } from '../workspace';
 
 function money(n) {
   return `$${(n ?? 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
 }
 
 function SavingsGoals() {
+  const { canEdit } = useWorkspace();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [targetAmount, setTargetAmount] = useState('');
@@ -66,7 +68,7 @@ function SavingsGoals() {
     <div className="mt-10">
       <h2 className="mb-6 font-display text-xl font-bold text-charcoal">Savings Goals</h2>
 
-      <form onSubmit={handleCreate} className="mc-card mb-6 grid grid-cols-1 items-end gap-4 p-5 sm:grid-cols-2 lg:grid-cols-5">
+      {canEdit && <form onSubmit={handleCreate} className="mc-card mb-6 grid grid-cols-1 items-end gap-4 p-5 sm:grid-cols-2 lg:grid-cols-5">
         <label className="block">
           <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Goal Name
@@ -113,7 +115,7 @@ function SavingsGoals() {
         <button type="submit" disabled={createGoal.isPending} className="mc-btn-primary">
           {createGoal.isPending ? 'Adding…' : 'Add Goal'}
         </button>
-      </form>
+      </form>}
 
       {isLoading ? (
         <p className="font-body text-[13px] text-charcoal-soft">Loading…</p>
@@ -139,18 +141,18 @@ function SavingsGoals() {
                       </div>
                     )}
                   </div>
-                  <button
+                  {canEdit && <button
                     onClick={() => deleteGoal.mutate(goal.id)}
                     disabled={deleteGoal.isPending}
                     className="font-body text-[12px] font-semibold text-negative hover:underline"
                   >
                     Remove
-                  </button>
+                  </button>}
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-cream">
                   <div className="h-full rounded-full bg-blue" style={{ width: `${pct}%` }} />
                 </div>
-                {!goal.linkedAccount && (
+                {canEdit && !goal.linkedAccount && (
                   <div className="mt-3">
                     {editingAmountId === goal.id ? (
                       <div className="flex items-center gap-2">
@@ -196,6 +198,7 @@ function SavingsGoals() {
 }
 
 function CategoryGroups() {
+  const { canEdit } = useWorkspace();
   const queryClient = useQueryClient();
   const [name, setName] = useState('');
   const [pendingMembers, setPendingMembers] = useState([]);
@@ -259,7 +262,7 @@ function CategoryGroups() {
         "SoFi Savings" if that's really all one account to you.
       </p>
 
-      <form onSubmit={handleCreate} className="mc-card mb-6 space-y-4 p-5">
+      {canEdit && <form onSubmit={handleCreate} className="mc-card mb-6 space-y-4 p-5">
         <label className="block">
           <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Group Name
@@ -334,7 +337,7 @@ function CategoryGroups() {
         >
           {createGroup.isPending ? 'Creating…' : 'Create Group'}
         </button>
-      </form>
+      </form>}
 
       {isLoading ? (
         <p className="font-body text-[13px] text-charcoal-soft">Loading…</p>
@@ -374,13 +377,13 @@ function CategoryGroups() {
                         <span className="mc-tnum text-charcoal-soft">{money(item.amount)}</span>
                       </div>
                     ))}
-                    <button
+                    {canEdit && <button
                       onClick={() => deleteGroup.mutate(group.id)}
                       disabled={deleteGroup.isPending}
                       className="mt-2 font-body text-[12px] font-semibold text-negative hover:underline"
                     >
                       Remove group
-                    </button>
+                    </button>}
                   </div>
                 )}
               </div>
@@ -395,6 +398,7 @@ function CategoryGroups() {
 }
 
 export default function Budgets() {
+  const { canEdit } = useWorkspace();
   const queryClient = useQueryClient();
   const [newCategory, setNewCategory] = useState('');
   const [newAmount, setNewAmount] = useState('');
@@ -446,7 +450,7 @@ export default function Budgets() {
         {stamp && <span className="mc-chip bg-green-soft text-green">{stamp}</span>}
       </div>
 
-      <form onSubmit={handleCreate} className="mc-card mb-6 grid grid-cols-1 items-end gap-4 p-5 sm:grid-cols-[1fr_1fr_auto]">
+      {canEdit && <form onSubmit={handleCreate} className="mc-card mb-6 grid grid-cols-1 items-end gap-4 p-5 sm:grid-cols-[1fr_1fr_auto]">
         <label className="block">
           <span className="mb-1.5 block font-body text-[11.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
             Category
@@ -475,7 +479,7 @@ export default function Budgets() {
         <button type="submit" disabled={createBudget.isPending} className="mc-btn-primary">
           {createBudget.isPending ? 'Adding…' : 'Add Budget'}
         </button>
-      </form>
+      </form>}
 
       {isLoading ? (
         <p className="font-body text-[13px] text-charcoal-soft">Loading…</p>
@@ -496,13 +500,13 @@ export default function Budgets() {
                       {pacing ? money(pacing.spentSoFar) : '$0.00'} of {money(budget.amount)}
                     </div>
                   </div>
-                  <button
+                  {canEdit && <button
                     onClick={() => deleteBudget.mutate(budget.id)}
                     disabled={deleteBudget.isPending}
                     className="font-body text-[12px] font-semibold text-negative hover:underline"
                   >
                     Remove
-                  </button>
+                  </button>}
                 </div>
                 <div className="h-2 w-full overflow-hidden rounded-full bg-cream">
                   <div

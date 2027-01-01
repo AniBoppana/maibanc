@@ -1,4 +1,5 @@
 import axios from 'axios';
+import { getWorkspaceId } from './workspace';
 
 const API_BASE_URL = import.meta.env.VITE_API_BASE_URL;
 const DEV_USER_ID = import.meta.env.VITE_DEV_USER_ID;
@@ -38,6 +39,8 @@ api.interceptors.request.use(async (config) => {
     // exists yet (and only works at all if the backend is NODE_ENV=development).
     config.headers['X-Dev-User-Id'] = DEV_USER_ID;
   }
+  const workspaceId = getWorkspaceId();
+  if (workspaceId) config.headers['X-Workspace-Id'] = workspaceId;
   return config;
 });
 

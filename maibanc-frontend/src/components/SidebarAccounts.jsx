@@ -1,6 +1,7 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import api from '../api';
+import { useWorkspace } from '../workspace';
 
 const TYPE_LABELS = {
   depository: 'Banking',
@@ -16,6 +17,7 @@ function money(n) {
 
 export default function SidebarAccounts() {
   const queryClient = useQueryClient();
+  const { canEdit } = useWorkspace();
   const [justRefreshed, setJustRefreshed] = useState(false);
   const { data } = useQuery({
     queryKey: ['accounts'],
@@ -50,14 +52,14 @@ export default function SidebarAccounts() {
         <span className="font-body text-[10.5px] font-semibold uppercase tracking-wide text-charcoal-soft">
           Accounts
         </span>
-        <button
+        {canEdit && <button
           onClick={() => refresh.mutate()}
           disabled={refresh.isPending}
           title="Refresh balances from your bank"
           className="font-body text-[11px] font-semibold text-green hover:underline disabled:opacity-50"
         >
           {refresh.isPending ? 'Refreshing…' : justRefreshed ? 'Refreshed' : 'Refresh'}
-        </button>
+        </button>}
       </div>
       {Array.from(grouped.entries()).map(([type, accounts]) => (
         <div key={type}>

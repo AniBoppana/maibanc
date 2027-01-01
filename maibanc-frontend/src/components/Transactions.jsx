@@ -2,6 +2,7 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import api from '../api';
 import { Fragment, useEffect, useState } from 'react';
 import { formatCategory } from '../format';
+import { useWorkspace } from '../workspace';
 
 const TAX_CATEGORIES = [
   { value: '', label: 'No tax tag' },
@@ -43,7 +44,7 @@ function accountLabel(a) {
   return a.nickname ?? a.name;
 }
 
-function EditableCategory({ txn, knownCategories, onSave }) {
+function EditableCategory({ txn, knownCategories, onSave, disabled }) {
   const [editing, setEditing] = useState(false);
   const [mode, setMode] = useState('select');
   const [value, setValue] = useState('');
@@ -56,6 +57,14 @@ function EditableCategory({ txn, knownCategories, onSave }) {
 
   if (txn.splits?.length > 0) {
     return <span className="font-body text-[12px] text-charcoal-soft">Split ({txn.splits.length})</span>;
+  }
+
+  if (disabled) {
+    return (
+      <span className="font-body text-[12px] text-charcoal-soft">
+        {effective ? formatCategory(effective) : 'Uncategorized'}
+      </span>
+    );
   }
 
   const startEditing = () => {
@@ -220,6 +229,7 @@ function SplitEditor({ txn, onSave, onCancel }) {
 }
 
 function RulesPanel() {
+  const { canEdit } = useWorkspace();
   const queryClient = useQueryClient();
   const [open, setOpen] = useState(false);
 
@@ -246,12 +256,12 @@ function RulesPanel() {
                 <span className="font-body text-charcoal-soft">
                   "{rule.matchValue}" → <span className="font-semibold text-charcoal">{formatCategory(rule.category)}</span>
                 </span>
-                <button
+                {canEdit && <button
                   onClick={() => deleteRule.mutate(rule.id)}
                   className="font-body text-[11.5px] font-semibold text-negative hover:underline"
                 >
                   Remove
-                </button>
+                </button>}
               </div>
             ))
           ) : (
@@ -267,6 +277,7 @@ function RulesPanel() {
 
 export default function Transactions({ params } = {}) {
   const queryClient = useQueryClient();
+  const { canEdit } = useWorkspace();
   const [category, setCategory] = useState('');
   // Arriving from a calendar day click (see Forecast.jsx) pre-fills a
   // single-day range; otherwise this page opens unfiltered as usual.
@@ -354,13 +365,13 @@ export default function Transactions({ params } = {}) {
     <div className="p-10">
       <div className="mb-6 flex items-center justify-between">
         <h1 className="font-display text-2xl font-bold text-charcoal">Transactions</h1>
-        <button
+        {canEdit && <button
           onClick={() => syncMutation.mutate()}
           disabled={syncMutation.isPending}
           className="mc-btn-secondary text-[12.5px] disabled:opacity-50"
         >
           {syncMutation.isPending ? 'Syncing…' : 'Sync now'}
-        </button>
+        </button>}
       </div>
 
       {syncMutation.isSuccess && (
@@ -476,6 +487,7 @@ export default function Transactions({ params } = {}) {
                     <td className="align-top">
                       <EditableCategory
                         txn={txn}
+                        disabled={!canEdit}
                         knownCategories={categories}
                         onSave={(cat, createRule) => categoryMutation.mutate({ id: txn.id, category: cat, createRule })}
                       />
@@ -483,6 +495,7 @@ export default function Transactions({ params } = {}) {
                     <td className="align-top">
                       <select
                         value={txn.taxCategory ?? ''}
+                        disabled={!canEdit}
                         onChange={(e) => tagMutation.mutate({ id: txn.id, taxCategory: e.target.value })}
                         className="mc-select w-full py-1 text-[11.5px]"
                       >
@@ -496,6 +509,7 @@ export default function Transactions({ params } = {}) {
                     <td className="align-top">
                       <select
                         value={txn.reassignedAccountId ?? ''}
+                        disabled={!canEdit}
                         onChange={(e) => reassignMutation.mutate({ id: txn.id, reassignedAccountId: e.target.value || null })}
                         className="mc-select w-full py-1 text-[11.5px]"
                       >
@@ -517,7 +531,7 @@ export default function Transactions({ params } = {}) {
                       {money(txn.amount)}
                     </td>
                     <td className="align-top text-right">
-                      {txn.splits?.length > 0 ? (
+                      {!canEdit ? null : txn.splits?.length > 0 ? (
                         <button
                           onClick={() => unsplitMutation.mutate(txn.id)}
                           className="font-body text-[11px] font-semibold text-negative hover:underline"
