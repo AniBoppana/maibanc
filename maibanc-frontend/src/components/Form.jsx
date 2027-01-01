@@ -56,3 +56,23 @@ export function Tabs({ tabs, value, onChange }) {
     </div>
   );
 }
+
+/** Something worth checking, above the figures it affects. */
+export function Notice({ children }) {
+  return <div className="no-print mb-4 rounded-xl border border-gold/40 bg-gold-soft p-4 font-body text-[13px] text-charcoal">{children}</div>;
+}
+
+const BASES = { cash: 'Cash: when money moves', accrual: 'Accrual: when billed' };
+export function BasisField({ value, onChange }) {
+  return (
+    <Field label="Basis">
+      <select value={value} onChange={(e) => onChange(e.target.value)} className="mc-select">
+        {Object.entries(BASES).map(([id, label]) => (
+          <option key={id} value={id}>
+            {label}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}

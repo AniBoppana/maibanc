@@ -226,7 +226,7 @@ export default function Mileage() {
                       {t.destination && ` to ${t.destination}`}
                     </span>
                   </span>
-                  <span className="flex items-center gap-4">
+                  <span className="ml-auto flex items-center gap-4">
                     <span className="mc-tnum font-semibold text-charcoal">{t.miles} mi</span>
                     {canEdit && (
                       <>

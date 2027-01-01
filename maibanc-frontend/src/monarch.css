@@ -353,6 +353,10 @@
 }
 
 @media print {
+  @page {
+    margin: 15mm;
+  }
+
   .mc-shell {
     zoom: 1; /* paper is its real size */
     min-height: 0;

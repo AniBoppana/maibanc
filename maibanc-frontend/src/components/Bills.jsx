@@ -291,7 +291,7 @@ function BillCard({ bill, accounts, canEdit, refresh }) {
             )}
           </div>
         </div>
-        <div className="flex flex-wrap items-center gap-4">
+        <div className="ml-auto flex flex-wrap items-center gap-4">
           <span className="mc-tnum font-body text-[15px] font-semibold text-charcoal">
             {formatMoney(bill.amount)}
             {bill.nextDue && bill.left < bill.amount && (

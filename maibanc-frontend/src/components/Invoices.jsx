@@ -151,7 +151,7 @@ export default function Invoices({ params }) {
                     {i.number}, {formatDay(i.issueDate)}, {kind === 'estimate' ? 'valid until' : 'due'} {formatDay(i.dueDate)}
                   </span>
                 </span>
-                <span className="mc-tnum text-right font-body text-[14px] font-semibold text-charcoal">
+                <span className="mc-tnum ml-auto text-right font-body text-[14px] font-semibold text-charcoal">
                   {formatMoney(i.total)}
                   {i.paid > 0 && i.balance > 0 && (
                     <span className="block text-[12px] font-normal text-charcoal-soft">{formatMoney(i.balance)} still owed</span>

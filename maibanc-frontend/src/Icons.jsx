@@ -218,3 +218,25 @@ export function IconRoute({ className }) {
     </svg>
   );
 }
+
+export function IconStatement({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <rect x="4" y="3.5" width="16" height="17" rx="2" />
+      <line x1="4" y1="9" x2="20" y2="9" />
+      <line x1="13.5" y1="9" x2="13.5" y2="20.5" />
+      <line x1="4" y1="14.75" x2="20" y2="14.75" />
+    </svg>
+  );
+}
+
+export function IconForm({ className }) {
+  return (
+    <svg {...base} className={className}>
+      <path d="M12 20.5H6v-17h12v8" />
+      <line x1="9" y1="8" x2="15" y2="8" />
+      <line x1="9" y1="12" x2="12" y2="12" />
+      <path d="M14 20.5l.5-2.5 5-5 2 2-5 5z" />
+    </svg>
+  );
+}

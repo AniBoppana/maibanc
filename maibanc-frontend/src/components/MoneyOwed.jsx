@@ -36,7 +36,7 @@ function Side({ title, empty, side, onOpen }) {
                     {i.daysLate > 0 && `, ${i.daysLate} day${i.daysLate === 1 ? '' : 's'} late`}
                   </span>
                 </span>
-                <span className="flex items-center gap-4">
+                <span className="ml-auto flex items-center gap-4">
                   <span className="mc-tnum text-right font-semibold text-charcoal">
                     {formatMoney(i.balance)}
                     {i.balance < 0 ? (

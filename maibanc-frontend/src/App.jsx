@@ -21,6 +21,8 @@ import Contacts from './components/Contacts';
 import Invoices from './components/Invoices';
 import Mileage from './components/Mileage';
 import MoneyOwed from './components/MoneyOwed';
+import ScheduleC from './components/ScheduleC';
+import Statements from './components/Statements';
 import InviteBanner from './components/InviteBanner';
 import api, { describeError, setClerkTokenGetter } from './api';
 import { getWorkspaceId, ROLE_LABELS, setWorkspaceId, useWorkspace, WorkspaceContext } from './workspace';
@@ -43,6 +45,8 @@ import {
   IconContact,
   IconRoute,
   IconScale,
+  IconStatement,
+  IconForm,
   IconInvoice,
   IconMenu,
 } from './Icons';
@@ -79,6 +83,8 @@ const PAGES = [
   { id: 'invoices', label: 'Invoices & Estimates', icon: IconInvoice, component: Invoices, business: true },
   { id: 'owed', label: 'Money Owed', icon: IconScale, component: MoneyOwed, business: true },
   { id: 'mileage', label: 'Mileage', icon: IconRoute, component: Mileage, business: true },
+  { id: 'statements', label: 'Statements', icon: IconStatement, component: Statements, business: true },
+  { id: 'schedule-c', label: 'Schedule C', icon: IconForm, component: ScheduleC, business: true },
   { id: 'contacts', label: 'Clients & Vendors', icon: IconContact, component: Contacts, business: true },
   { id: 'connect', label: 'Connect Bank', icon: IconBank, component: ConnectBank },
   { id: 'workspace', label: 'Workspace', icon: IconPeople, component: Workspace },
@@ -237,7 +243,7 @@ function AppShell() {
         className={`mc-sidebar w-full shrink-0 flex-col overflow-y-auto px-3 py-5 md:flex md:w-60 ${menuOpen ? 'flex' : 'hidden'}`}
       >
         <div className="mb-5 flex items-center justify-between px-2">
-          <img src="/logo.svg" alt="Maibanc" className="h-7 w-auto" />
+          <img src="/logo.svg" alt="Maibanc" className="hidden h-7 w-auto md:block" />
           <UserButton appearance={CLERK_APPEARANCE} />
         </div>
         <WorkspaceSwitcher />
